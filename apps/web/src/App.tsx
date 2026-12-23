@@ -115,6 +115,10 @@ function Footer() {
           className="hover:text-ink-100 underline underline-offset-4"
         >
           github.com/maxgfr/basilico
+        </a>{' '}
+        ·{' '}
+        <a href="/about/" className="hover:text-ink-100 underline underline-offset-4">
+          About
         </a>
       </p>
       <p>

@@ -9,6 +9,9 @@ const MODE_COLOR = {
   longBreak: '#d6b25e',
 } as const
 
+/** The title of index.html, read before anything replaces it. */
+const HOME_TITLE = document.title
+
 /**
  * Countdown in the tab title, and a favicon tinted by mode.
  *
@@ -26,7 +29,7 @@ export function useDocumentTitle(): void {
     const paint = () => {
       const remaining = remainingMs(timer, Date.now())
       if (!live || remaining === null) {
-        document.title = timer.status === 'paused' ? 'Paused — basilico' : 'basilico'
+        document.title = timer.status === 'paused' ? 'Paused — basilico' : HOME_TITLE
       } else {
         const clock = formatClock(Math.abs(remaining))
         const sign = remaining < 0 ? '+' : ''

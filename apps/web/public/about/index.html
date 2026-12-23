@@ -1,0 +1,77 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; img-src 'self'; style-src 'unsafe-inline'; base-uri 'none'; form-action 'none'">
+<title>About basilico, a Pomodoro timer with real statistics</title>
+<meta name="description" content="How basilico works: focus sessions, tasks with estimates, interruptions, statistics, what happens to your data, and what a web timer cannot do once closed.">
+<link rel="canonical" href="https://basilico.maxgfr.fr/about/">
+<link rel="alternate" hreflang="en" href="https://basilico.maxgfr.fr/about/">
+<link rel="alternate" hreflang="fr" href="https://basilico.maxgfr.fr/about/fr/">
+<link rel="alternate" hreflang="x-default" href="https://basilico.maxgfr.fr/about/">
+<meta property="og:type" content="website">
+<meta property="og:site_name" content="basilico">
+<meta property="og:title" content="About basilico, a Pomodoro timer with real statistics">
+<meta property="og:description" content="How basilico works: focus sessions, tasks with estimates, interruptions, statistics, what happens to your data, and what a web timer cannot do once closed.">
+<meta property="og:url" content="https://basilico.maxgfr.fr/about/">
+<meta property="og:image" content="https://basilico.maxgfr.fr/og.png">
+<meta property="og:image:width" content="1200">
+<meta property="og:image:height" content="630">
+<meta property="og:locale" content="en_US">
+<meta name="twitter:card" content="summary_large_image">
+<script type="application/ld+json">{"@context":"https://schema.org","@type":"WebApplication","name":"basilico","url":"https://basilico.maxgfr.fr/","description":"How basilico works: focus sessions, tasks with estimates, interruptions, statistics, what happens to your data, and what a web timer cannot do once closed.","image":"https://basilico.maxgfr.fr/og.png","applicationCategory":"ProductivityApplication","operatingSystem":"Any","inLanguage":["en"],"isAccessibleForFree":true,"offers":{"@type":"Offer","price":"0","priceCurrency":"EUR"},"sameAs":"https://github.com/maxgfr/basilico","author":{"@type":"Person","name":"Maxime Golfier","url":"https://maxgfr.fr/"}}</script>
+<link rel="icon" href="../favicon.svg">
+<style>
+:root{color-scheme:light dark;--accent:#0b7350;--bg:#fff;--fg:#17181c;--soft:#5a5d66;--line:#e3e4e8}
+@media (prefers-color-scheme:dark){:root{--accent:color-mix(in oklab,#0b7350 45%,#fff);--bg:#121317;--fg:#eceded;--soft:#a5a8b1;--line:#2b2d34}}
+*{box-sizing:border-box}body{margin:0;background:var(--bg);color:var(--fg);font:1.0625rem/1.6 system-ui,sans-serif}
+main,header,footer{max-width:42rem;margin:0 auto;padding:0 1.25rem}header{display:flex;align-items:center;gap:.75rem;padding-top:2rem}
+header img{width:2.5rem;height:2.5rem;border-radius:.5rem}header a.name{color:inherit;font-weight:600;text-decoration:none}header a.lang{margin-left:auto}
+h1{font-size:clamp(1.75rem,1.3rem + 2vw,2.5rem);line-height:1.15;letter-spacing:-.02em;margin:2.5rem 0 1rem;text-wrap:balance}
+h2{font-size:1.25rem;line-height:1.3;margin:2.5rem 0 .5rem}h3{font-size:1.0625rem;margin:1.25rem 0 .25rem}p{margin:.5rem 0;text-wrap:pretty}ul{padding-left:1.25rem}li{margin:.25rem 0}
+a{color:var(--accent);text-underline-offset:.2em}a:focus-visible{outline:3px solid var(--accent);outline-offset:3px;border-radius:.25rem}
+a.open{display:inline-block;margin:1.25rem 0;padding:.75rem 1.25rem;border-radius:.625rem;background:var(--accent);color:var(--bg);font-weight:600;text-decoration:none}
+footer{margin-top:3rem;padding-top:1.25rem;padding-bottom:3rem;border-top:1px solid var(--line);color:var(--soft)}
+</style>
+</head>
+<body>
+<header><img src="../favicon.svg" alt="" width="40" height="40"><a class="name" href="../">basilico</a><a class="lang" hreflang="fr" lang="fr" href="fr/">En français</a></header>
+<main>
+<h1>A Pomodoro timer that remembers what you worked on</h1>
+<p>basilico is a focus timer that runs in a web page. You work for 25 minutes, take a 5 minute break, and get a longer break after four rounds. All of these durations can be changed.</p>
+<p>The countdown is the easy part. The app spends most of its effort on what is left afterwards: a history you can read, reports that answer questions, and files you can take elsewhere.</p>
+<p><a class="open" href="../">Open basilico</a></p>
+<h2>How a day with it goes</h2>
+<p>Write your tasks in the list and give each one an estimate, counted in focus sessions. Tasks for later wait in a backlog, and the ones you choose make up today&#x27;s plan, with the number of hours it adds up to.</p>
+<p>Press the space bar to start. When someone interrupts you, or when you interrupt yourself, one key counts it. The next break starts by itself, then the next session, until you stop. You can turn that off.</p>
+<h2>What the statistics tell you</h2>
+<ul>
+<li>a heatmap of the past year and your current streak</li>
+<li>time spent per task and per tag (type #writing in a task name to tag it)</li>
+<li>the hours of the day when you get the most done</li>
+<li>how close your estimates were to the time things really took</li>
+</ul>
+<h2>If a countdown makes you nervous</h2>
+<p>The time can be shown to the second, rounded to the minute, as a percentage, or hidden. The timer can also run past zero when you do not want to be cut off, or work as a free stopwatch that sizes the break from the time you worked.</p>
+<h2>Where your data is kept</h2>
+<p>Everything is saved in your browser, on your device. There is no server behind the site, so nobody else has a copy. It also means that clearing the data of the site erases your history, and that Safari may do so by itself after seven days without a visit. The settings page can ask the browser to keep the data, and exports a full backup in one click.</p>
+<p>There is no sync between devices. To move to another computer, export a backup and import it there.</p>
+<h2>What it needs</h2>
+<p>A recent browser: Chrome 111, Firefox 128, Safari 16.4 or later. Notifications are optional. The app can be installed and works without a connection after the first visit. The interface is in English.</p>
+<h2>Questions</h2>
+<h3>Will it ring if I close the tab?</h3>
+<p>No. A web page cannot ring once it is closed. When you come back, the session is recorded with its real end time. If you use Chrome, a small extension, installed by hand from the project&#x27;s releases, sets an alarm that fires with the tab closed.</p>
+<h3>Is it free?</h3>
+<p>Yes. There are no ads and no paid version. The source code is published under the MIT licence.</p>
+<h3>Can I get my history out?</h3>
+<p>Yes, as JSON for a full backup, as CSV for a spreadsheet, or in the Open Pomodoro Format that some other tools read.</p>
+<h3>Is it the official Pomodoro app?</h3>
+<p>No. Pomodoro and The Pomodoro Technique are registered trademarks of Francesco Cirillo. basilico is an independent project, neither affiliated with them nor endorsed by them.</p>
+</main>
+<footer>
+<p><a href="https://github.com/maxgfr/basilico">Source code on GitHub</a>. Made by <a href="https://maxgfr.fr/">Maxime Golfier</a>.</p>
+<p>Other apps: <a href="https://tick.maxgfr.fr/">tick</a>, <a href="https://today.maxgfr.fr/">Today</a>, <a href="https://lastdone.maxgfr.fr/">lastdone</a>, <a href="https://cadence.maxgfr.fr/">Cadence</a>.</p>
+</footer>
+</body>
+</html>

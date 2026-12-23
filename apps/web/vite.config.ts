@@ -21,8 +21,11 @@ export default defineConfig({
         globPatterns: ['**/*.{js,css,html,svg,png,webmanifest}'],
         // Brings over the data of the old address: a page of its own, neither
         // kept by the worker nor answered with the app.
-        globIgnores: ['**/node_modules/**/*', '**/move.html'],
-        navigateFallbackDenylist: [/^\/move\.html/],
+        // The same goes for the pages and the picture made for search engines.
+        globIgnores: ['**/node_modules/**/*', '**/move.html', 'about/**', 'og.png'],
+        navigateFallbackDenylist: [
+          /^\/(?:move\.html|about(?:\/|$)|robots\.txt|sitemap\.xml|og\.png)/,
+        ],
       },
       manifest: {
         // Every URL but `id` is relative to the manifest. `id` resolves against the

@@ -7,4 +7,6 @@ pnpm-lock.yaml
 docs/images/
 # The same file on every site, copied as is.
 apps/web/public/move.html
+# Plain pages for search engines, served as they are.
+apps/web/public/about/
 CODE_OF_CONDUCT.md

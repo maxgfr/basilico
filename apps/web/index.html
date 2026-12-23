@@ -3,17 +3,56 @@
   <head>
     <meta charset="UTF-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover" />
-    <meta
-      name="description"
-      content="basilico — a local-first focus timer: sessions, tasks, stats and alerts. No account, no server."
-    />
     <meta name="theme-color" content="#0b0f0e" />
     <link rel="icon" type="image/svg+xml" href="./favicon.svg" />
     <link rel="apple-touch-icon" href="./icons/apple-touch-icon.png" />
-    <title>basilico</title>
+    <title>basilico: a free Pomodoro timer with tasks and statistics</title>
+    <meta
+      name="description"
+      content="A focus timer built on the Pomodoro Technique, with a task list, interruption counts and a year of statistics. No account: your history stays in your browser."
+    />
+    <link rel="canonical" href="https://basilico.maxgfr.fr/" />
+    <meta property="og:type" content="website" />
+    <meta property="og:site_name" content="basilico" />
+    <meta property="og:title" content="basilico: a free Pomodoro timer with tasks and statistics" />
+    <meta
+      property="og:description"
+      content="A focus timer built on the Pomodoro Technique, with a task list, interruption counts and a year of statistics. No account: your history stays in your browser."
+    />
+    <meta property="og:url" content="https://basilico.maxgfr.fr/" />
+    <meta property="og:image" content="https://basilico.maxgfr.fr/og.png" />
+    <meta property="og:image:width" content="1200" />
+    <meta property="og:image:height" content="630" />
+    <meta property="og:locale" content="en_US" />
+    <meta name="twitter:card" content="summary_large_image" />
+    <script type="application/ld+json">
+      {
+        "@context": "https://schema.org",
+        "@type": "WebApplication",
+        "name": "basilico",
+        "url": "https://basilico.maxgfr.fr/",
+        "description": "A focus timer built on the Pomodoro Technique, with a task list, interruption counts and a year of statistics. No account: your history stays in your browser.",
+        "image": "https://basilico.maxgfr.fr/og.png",
+        "applicationCategory": "ProductivityApplication",
+        "operatingSystem": "Any",
+        "inLanguage": ["en"],
+        "isAccessibleForFree": true,
+        "offers": { "@type": "Offer", "price": "0", "priceCurrency": "EUR" },
+        "sameAs": "https://github.com/maxgfr/basilico",
+        "author": { "@type": "Person", "name": "Maxime Golfier", "url": "https://maxgfr.fr/" }
+      }
+    </script>
   </head>
   <body>
     <div id="root"></div>
+    <noscript>
+      <h1>basilico, a free Pomodoro timer</h1>
+      <p>
+        A focus timer with a task list, interruption counts and a year of statistics. It runs in
+        your browser and needs JavaScript.
+      </p>
+      <p><a href="./about/">What basilico does, and what happens to your data</a></p>
+    </noscript>
     <script type="module" src="/src/main.tsx"></script>
   </body>
 </html>
