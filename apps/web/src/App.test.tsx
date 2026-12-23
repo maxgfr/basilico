@@ -3,7 +3,14 @@ import userEvent from '@testing-library/user-event'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { App } from './App'
 import { STORAGE_KEY, useApp } from './store/app'
-import { createBackup, createTimerState, dayKey, defaultSettings, type Task } from '@basilico/core'
+import {
+  createBackup,
+  createTimerState,
+  dayKey,
+  defaultSettings,
+  type SessionRecord,
+  type Task,
+} from '@basilico/core'
 
 /** Resets the store and storage: tests must not contaminate each other. */
 function resetApp() {
@@ -360,6 +367,33 @@ describe('stats', () => {
     window.location.hash = '#/stats'
     render(<App />)
     expect(screen.getByRole('heading', { name: /Nothing to show/ })).toBeInTheDocument()
+  })
+
+  it('counts one pomodoro in the singular', () => {
+    const minutes = 60_000
+    const session = (id: string): SessionRecord => ({
+      id,
+      mode: 'focus',
+      startedAt: Date.now() - 25 * minutes,
+      endedAt: Date.now(),
+      plannedMs: 25 * minutes,
+      actualMs: 25 * minutes,
+      overtimeMs: 0,
+      outcome: 'completed',
+      taskId: null,
+      tag: null,
+      interruptions: { internal: 0, external: 0 },
+      intention: null,
+      note: null,
+      rating: null,
+    })
+    window.location.hash = '#/stats'
+    useApp.setState({ sessions: [session('a')] })
+    render(<App />)
+    expect(screen.getByText('1 pomodoro')).toBeInTheDocument()
+
+    act(() => useApp.setState({ sessions: [session('a'), session('b')] }))
+    expect(screen.getByText('2 pomodoros')).toBeInTheDocument()
   })
 })
 

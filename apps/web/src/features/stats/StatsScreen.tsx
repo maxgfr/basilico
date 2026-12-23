@@ -69,7 +69,7 @@ export function StatsScreen() {
         <Stat
           label="All time"
           value={formatDuration(stats.all.focusMs)}
-          hint={`${stats.all.completedFocus} pomodoros`}
+          hint={`${stats.all.completedFocus} pomodoro${stats.all.completedFocus === 1 ? '' : 's'}`}
         />
         {stats.all.averageRating !== null && (
           <Stat
