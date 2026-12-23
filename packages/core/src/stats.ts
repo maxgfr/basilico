@@ -187,13 +187,44 @@ function distribute(
 export const byTask = (sessions: readonly SessionRecord[]) => distribute(sessions, (s) => s.taskId)
 export const byTag = (sessions: readonly SessionRecord[]) => distribute(sessions, (s) => s.tag)
 
-/** Focus time per hour of the local day: 24 buckets, always filled. */
+const HOUR_MS = 3_600_000
+
+/** Longer than this is a wrong date rather than a session: it is not walked through. */
+const LONGEST_SPAN_MS = 7 * 24 * HOUR_MS
+
+/**
+ * Focus time per hour of the local day: 24 buckets, always filled.
+ *
+ * A session counts in every hour it went through, midnight included: this is
+ * about the hours of the clock, not about the day a session belongs to. When it
+ * was paused the log does not say, so the time worked is spread evenly between
+ * its start and its end.
+ */
 export function byHour(sessions: readonly SessionRecord[]): number[] {
   const hours = Array.from({ length: 24 }, () => 0)
+  const add = (ts: number, ms: number) => {
+    const hour = new Date(ts).getHours()
+    if (hour in hours) hours[hour] = (hours[hour] ?? 0) + ms
+  }
+
   for (const s of sessions) {
     if (s.mode !== 'focus') continue
-    const h = new Date(s.startedAt).getHours()
-    hours[h] = (hours[h] ?? 0) + s.actualMs
+    const span = s.endedAt - s.startedAt
+    if (!(span > 0 && span <= LONGEST_SPAN_MS)) {
+      add(s.startedAt, s.actualMs)
+      continue
+    }
+    let from = s.startedAt
+    while (from < s.endedAt) {
+      const d = new Date(from)
+      // Up to the next full hour of the local clock, whatever the time zone. The
+      // hour is then read again, which is all a clock change asks for.
+      const into = (d.getMinutes() * 60 + d.getSeconds()) * 1000 + d.getMilliseconds()
+      const to = Math.min(s.endedAt, from + HOUR_MS - into)
+      if (!(to > from)) break
+      add(from, (s.actualMs * (to - from)) / span)
+      from = to
+    }
   }
   return hours
 }

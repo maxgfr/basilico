@@ -158,6 +158,48 @@ describe('distributions', () => {
     expect(hours[9]).toBe(50 * MIN)
     expect(hours[10]).toBe(0)
   })
+
+  it('counts a session in each hour it went through', () => {
+    const hours = byHour([focus(at(2026, 7, 31, 9) + 55 * MIN, 25)])
+    expect(hours[9]).toBe(5 * MIN)
+    expect(hours[10]).toBe(20 * MIN)
+  })
+
+  it('goes from the last hour of a day to the first of the next', () => {
+    const hours = byHour([focus(at(2026, 7, 31, 23) + 50 * MIN, 25)])
+    expect(hours[23]).toBe(10 * MIN)
+    expect(hours[0]).toBe(15 * MIN)
+  })
+
+  it('spreads the time worked, not the time paused', () => {
+    // 09:50 to 10:20, ten minutes of which were a pause.
+    const start = at(2026, 7, 31, 9) + 50 * MIN
+    const hours = byHour([focus(start, 30, { actualMs: 21 * MIN })])
+    expect(hours[9]).toBe(7 * MIN)
+    expect(hours[10]).toBe(14 * MIN)
+  })
+
+  it('follows the local clock through a change of hour', () => {
+    // Europe/Paris: 01:50 CET to 03:15 CEST on 29 March 2026 is 25 minutes, and
+    // there is no 02:00 that night.
+    const spring = byHour([focus(at(2026, 3, 29, 1) + 50 * MIN, 25)])
+    expect([spring[1], spring[2], spring[3]]).toEqual([10 * MIN, 0, 15 * MIN])
+
+    // On 25 October 2026 it is 02:00 twice: 01:50 CEST to 03:10 CET lasts 140 minutes.
+    const autumn = byHour([focus(at(2026, 10, 25, 1) + 50 * MIN, 140)])
+    expect([autumn[1], autumn[2], autumn[3]]).toEqual([10 * MIN, 120 * MIN, 10 * MIN])
+  })
+
+  it('does not choke on dates that make no sense', () => {
+    const start = at(2026, 7, 31, 9)
+    const hours = byHour([
+      focus(start, 25, { endedAt: start - MIN }),
+      focus(start, 25, { endedAt: 1e300 }),
+      focus(1e300, 25),
+    ])
+    expect(hours).toHaveLength(24)
+    expect(hours[9]).toBe(50 * MIN)
+  })
 })
 
 const task = (over: Partial<Task>): Task => ({
