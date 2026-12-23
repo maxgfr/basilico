@@ -51,8 +51,8 @@ export function App() {
 }
 
 /**
- * The browser refused the last save. The origin is shared with other sites,
- * whose data counts against the same quota: saying nothing would let someone
+ * The browser refused the last save. An origin has one quota, and may share it
+ * with other sites, as the old address did: saying nothing would let someone
  * keep working on a history that disappears at the next reload.
  */
 function StorageWarning() {

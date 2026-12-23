@@ -1,6 +1,6 @@
 import { MODE_LABEL, STORAGE_KEY, type Phase } from './protocol'
 
-const APP_URL = 'https://maxgfr.github.io/basilico/'
+const APP_URL = 'https://basilico.maxgfr.fr/'
 
 /**
  * The popup is a read-only dial: it offers no timer controls at all.

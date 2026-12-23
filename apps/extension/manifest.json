@@ -18,7 +18,7 @@
   },
   "content_scripts": [
     {
-      "matches": ["https://maxgfr.github.io/basilico/*"],
+      "matches": ["https://basilico.maxgfr.fr/*", "https://maxgfr.github.io/basilico/*"],
       "js": ["content.js"],
       "run_at": "document_start"
     }

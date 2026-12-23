@@ -46,20 +46,20 @@ freeze, (c) reconciliation on return, and (d) the Chrome extension as the only r
 
 ## Browser traps that had to be handled
 
-| Trap                                 | Consequence if ignored                                                                          | What we do                                                                                      |
-| ------------------------------------ | ----------------------------------------------------------------------------------------------- | ----------------------------------------------------------------------------------------------- |
-| `new Notification()` on Android      | `TypeError`, no alert, silent failure                                                           | `registration.showNotification()` everywhere, constructor only as a fallback                    |
-| Permission requested on load         | auto-rejected, and the refusal is **permanent**                                                 | asked on the first "Start" click, behind our own pre-prompt                                     |
-| `requireInteraction`                 | absent from Safari, approximate on macOS                                                        | treated as decoration, never relied upon                                                        |
-| `AudioContext` created on load       | born `suspended`, alarm silent                                                                  | `resume()` inside the "Start" click handler                                                     |
-| Safari in the background             | context goes `interrupted`, scheduled alarm lost                                                | check `ctx.state` on `visibilitychange` + JS fallback with an anti-duplicate flag               |
-| "Silent audio" anti-throttling trick | doesn't work (Chrome ignores silent streams), lights the audio indicator, drains battery        | not used                                                                                        |
-| `beforeunload` for persistence       | state lost on mobile, breaks bfcache                                                            | persist on `visibilitychange → hidden`                                                          |
-| `sw.js` in a subfolder               | registration refused (scope too broad), **no workaround** on Pages                              | `sw.js` served at the root of `/basilico/`                                                      |
-| `"start_url": "/"`                   | the installed app opens maxgfr.github.io instead of basilico                                    | `start_url: "./"`, `scope: "./"`, explicit `id`                                                 |
-| **Shared `maxgfr.github.io` origin** | key collisions with the account's other Pages projects; eviction wipes the whole origin at once | everything prefixed `basilico:v1:`, named caches, non-matching caches purged on `activate`      |
-| Wake lock                            | released as soon as the page is hidden, never restored                                          | re-acquired on `visibilitychange`, off by default                                               |
-| SPA routing on Pages                 | 404 when reloading a sub-view                                                                   | **hash routing** — no server involvement, no redirect flash, identical inside the installed PWA |
+| Trap                                 | Consequence if ignored                                                                   | What we do                                                                                      |
+| ------------------------------------ | ---------------------------------------------------------------------------------------- | ----------------------------------------------------------------------------------------------- |
+| `new Notification()` on Android      | `TypeError`, no alert, silent failure                                                    | `registration.showNotification()` everywhere, constructor only as a fallback                    |
+| Permission requested on load         | auto-rejected, and the refusal is **permanent**                                          | asked on the first "Start" click, behind our own pre-prompt                                     |
+| `requireInteraction`                 | absent from Safari, approximate on macOS                                                 | treated as decoration, never relied upon                                                        |
+| `AudioContext` created on load       | born `suspended`, alarm silent                                                           | `resume()` inside the "Start" click handler                                                     |
+| Safari in the background             | context goes `interrupted`, scheduled alarm lost                                         | check `ctx.state` on `visibilitychange` + JS fallback with an anti-duplicate flag               |
+| "Silent audio" anti-throttling trick | doesn't work (Chrome ignores silent streams), lights the audio indicator, drains battery | not used                                                                                        |
+| `beforeunload` for persistence       | state lost on mobile, breaks bfcache                                                     | persist on `visibilitychange → hidden`                                                          |
+| `sw.js` in a subfolder               | registration refused (scope too broad), **no workaround** on Pages                       | `sw.js` served at the root of the site                                                          |
+| `"start_url": "/"`                   | served from a subfolder, the installed app opens another site                            | `start_url: "./"`, `scope: "./"`, explicit `id`                                                 |
+| **Origin shared with other sites**   | key collisions, as at the old address; eviction wipes the whole origin at once           | everything prefixed `basilico:v1:`, named caches, non-matching caches purged on `activate`      |
+| Wake lock                            | released as soon as the page is hidden, never restored                                   | re-acquired on `visibilitychange`, off by default                                               |
+| SPA routing on Pages                 | 404 when reloading a sub-view                                                            | **hash routing** — no server involvement, no redirect flash, identical inside the installed PWA |
 
 **Sound** is scheduled on the audio clock (`source.start(ctx.currentTime + remaining)`), which is
 hardware-driven and independent of the JS event loop, so it rings on time even when the main thread
@@ -67,11 +67,11 @@ is throttled or frozen.
 
 ## Storage
 
-**IndexedDB, because the origin is shared.** The app is served from `maxgfr.github.io`, one origin
-for every Pages project on the account, and localStorage belongs to the origin: its ~5 MB quota is
-split between all of them. A session log that only grows has no business there — once another site
-fills the quota, every save fails. The whole state is one JSON snapshot in an IndexedDB database
-named `basilico-store`, behind a single storage module (`apps/web/src/platform/storage.ts`) that:
+**IndexedDB, because localStorage is small.** It belongs to the origin, with a ~5 MB quota that the
+app shared at its old address, `maxgfr.github.io`, with every Pages project on the account. A session
+log that only grows has no business there — once the quota is full, every save fails. The whole state
+is one JSON snapshot in an IndexedDB database named `basilico-store`, behind a single storage module
+(`apps/web/src/platform/storage.ts`) that:
 
 - moves a state found in localStorage into IndexedDB, then removes it. An earlier version kept it
   there, and so does a page whose IndexedDB would not open. When there is a state on both sides, the
@@ -87,8 +87,9 @@ named `basilico-store`, behind a single storage module (`apps/web/src/platform/s
 - copies a write still in flight to a localStorage journal when the page is hidden, because a tab
   closed right after a change would otherwise take the asynchronous write with it.
 
-Names are prefixed (`basilico:v1:app`, `basilico-store`, Workbox `basilico-v1`) because the origin is
-shared with every other project on the account.
+Names are prefixed (`basilico:v1:app`, `basilico-store`, Workbox `basilico-v1`) because the old
+address is shared with every other project on the account. A browser keeps the data of each address
+apart: `/move.html` copies it from the old one.
 
 ## Architecture
 

@@ -39,5 +39,5 @@ jobs:
             2. turn on **Developer mode** (top right)
             3. click **Load unpacked** and pick the unzipped folder
 
-            Reload [basilico](https://maxgfr.github.io/basilico/) — Settings shows
+            Reload [basilico](https://basilico.maxgfr.fr/) — Settings shows
             *Chrome extension · Installed*. Your sessions now ring even with the tab closed.

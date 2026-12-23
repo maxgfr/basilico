@@ -99,7 +99,7 @@ chrome.alarms.onAlarm.addListener((alarm) => {
 // Clicking the notification opens the app: that is where the session lives.
 chrome.notifications.onClicked.addListener((id) => {
   if (!id.startsWith(ALARM)) return
-  void chrome.tabs.create({ url: 'https://maxgfr.github.io/basilico/' })
+  void chrome.tabs.create({ url: 'https://basilico.maxgfr.fr/' })
   chrome.notifications.clear(id)
 })
 

@@ -48,8 +48,8 @@ import {
 } from '@basilico/core'
 
 /**
- * `maxgfr.github.io` is an origin shared by every Pages project on the account:
- * each key is prefixed so it cannot collide with another repository. The state
+ * The old address, `maxgfr.github.io`, is shared by every Pages project on the
+ * account: each key is prefixed so it cannot collide with another one. The state
  * itself is kept in IndexedDB (see platform/storage), under this name.
  */
 export const STORAGE_KEY = 'basilico:v1:app'

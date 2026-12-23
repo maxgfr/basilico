@@ -5,4 +5,6 @@ coverage/
 skills/basilico/scripts/basilico.mjs
 pnpm-lock.yaml
 docs/images/
+# The same file on every site, copied as is.
+apps/web/public/move.html
 CODE_OF_CONDUCT.md

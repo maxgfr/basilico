@@ -4,13 +4,9 @@ import react from '@vitejs/plugin-react'
 import tailwindcss from '@tailwindcss/vite'
 import { VitePWA } from 'vite-plugin-pwa'
 
-// The site is published at https://maxgfr.github.io/basilico/: `base` must be
-// '/basilico/' in CI and '/' everywhere else, otherwise `vite dev`,
-// `vite preview` and Vitest work against paths that don't exist locally.
-const base = process.env.GITHUB_ACTIONS ? '/basilico/' : '/'
-
+// The site is published at the root of https://basilico.maxgfr.fr/, so `base`
+// is Vite's default, '/', in CI as well as locally.
 export default defineConfig({
-  base,
   plugins: [
     react(),
     tailwindcss(),
@@ -18,16 +14,20 @@ export default defineConfig({
       registerType: 'autoUpdate',
       includeAssets: ['favicon.svg', 'icons/apple-touch-icon.png'],
       workbox: {
-        // Versioned name and old-cache purge: the `maxgfr.github.io` origin is
-        // shared with the account's other Pages projects.
+        // Versioned name and old-cache purge: the old address, `maxgfr.github.io`,
+        // is shared with the account's other Pages projects.
         cacheId: 'basilico-v1',
         cleanupOutdatedCaches: true,
         globPatterns: ['**/*.{js,css,html,svg,png,webmanifest}'],
+        // Brings over the data of the old address: a page of its own, neither
+        // kept by the worker nor answered with the app.
+        globIgnores: ['**/node_modules/**/*', '**/move.html'],
+        navigateFallbackDenylist: [/^\/move\.html/],
       },
       manifest: {
-        // Every URL is relative to the manifest: an absolute `start_url` would
-        // open maxgfr.github.io instead of basilico once the app is installed.
-        id: '/basilico/',
+        // Every URL but `id` is relative to the manifest. `id` resolves against the
+        // origin, whatever the folder.
+        id: '/',
         name: 'basilico — focus timer',
         short_name: 'basilico',
         description:

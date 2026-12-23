@@ -3,7 +3,7 @@
 [![CI](https://github.com/maxgfr/basilico/actions/workflows/ci.yml/badge.svg)](https://github.com/maxgfr/basilico/actions/workflows/ci.yml)
 [![MIT licence](https://img.shields.io/badge/licence-MIT-blue.svg)](LICENSE)
 
-### **[→ Open the app](https://maxgfr.github.io/basilico/)**
+### **[→ Open the app](https://basilico.maxgfr.fr/)**
 
 A focus timer built on the Pomodoro Technique®, with tasks, alerts and stats that are actually worth
 reading. Everything stays on your machine: no account, no server, no tracking, no ads.
@@ -68,14 +68,15 @@ decide which one is right.
    delete it afterwards.
 3. Open `chrome://extensions` and turn on **Developer mode** (top right).
 4. Click **Load unpacked** and select the unzipped folder.
-5. Reload [basilico](https://maxgfr.github.io/basilico/). Settings → Alerts now reads
+5. Reload [basilico](https://basilico.maxgfr.fr/). Settings → Alerts now reads
    _Chrome extension · Installed_.
 
 Prefer building it yourself? `pnpm --filter @basilico/extension build` produces the same folder at
 `apps/extension/dist`, which you can load directly at step 4.
 
 It isn't on the Chrome Web Store for now (paid developer account and review delay). The bridge to
-the page is a content script restricted to the app's own origin; the extension reads nothing else.
+the page is a content script restricted to the app's own address (and the one it had before); the
+extension reads nothing else.
 
 ## In your terminal, and in your coding agent
 

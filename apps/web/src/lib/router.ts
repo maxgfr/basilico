@@ -1,8 +1,8 @@
 import { useEffect, useState } from 'react'
 
 /**
- * Hash routing, on purpose: GitHub Pages cannot rewrite URLs, so `/basilico/stats`
- * would 404 on reload. Hashes behave identically locally, under `/basilico/`, and
+ * Hash routing, on purpose: GitHub Pages cannot rewrite URLs, so `/stats` would
+ * 404 on reload. Hashes behave identically locally, on the published site, and
  * inside the installed PWA window.
  */
 export const ROUTES = {

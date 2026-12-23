@@ -4,10 +4,10 @@ import { addSnapshot, isReadable } from '../store/snapshot'
 /**
  * Where the app's state lives: IndexedDB, in a database named after the app.
  *
- * `maxgfr.github.io` is one origin for every Pages project on the account, and
- * localStorage belongs to the origin: about five million characters shared by
- * all of them. The session log only ever grows, so it does not belong there —
- * once another site has filled the quota, every write here would fail.
+ * localStorage belongs to the origin: about five million characters, which at
+ * the old address, `maxgfr.github.io`, every Pages project on the account
+ * shared. The session log only ever grows, so it does not belong there — once
+ * the quota is full, every write here would fail.
  *
  * The rules the store relies on:
  * - state found under the same name in localStorage is moved here, then removed
