@@ -1,5 +1,21 @@
 import { describe, expect, it } from 'vitest'
-import { formatAgo, formatApproximate, formatClock, formatDuration, formatSigned } from './format'
+import {
+  formatAgo,
+  formatApproximate,
+  formatClock,
+  formatDuration,
+  formatSigned,
+  nextLabel,
+} from './format'
+
+describe('what comes next', () => {
+  it('gives the length the break really has', () => {
+    expect(nextLabel('shortBreak', 5 * 60_000)).toBe('5 minutes to breathe.')
+    expect(nextLabel('shortBreak', 17 * 60_000)).toBe('17 minutes to breathe.')
+    expect(nextLabel('shortBreak', 60_000)).toBe('1 minute to breathe.')
+    expect(nextLabel('focus', 25 * 60_000)).toBe('Back to work.')
+  })
+})
 
 describe('time formatting', () => {
   it('rounds up so 00:00 never shows before the end', () => {

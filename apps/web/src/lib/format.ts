@@ -44,6 +44,14 @@ export function formatAgo(ms: number): string {
   return hours === 1 ? 'an hour ago' : `${hours} hours ago`
 }
 
+/** What comes next, for the notification that a phase has ended. */
+export function nextLabel(mode: 'focus' | 'shortBreak' | 'longBreak', plannedMs: number): string {
+  if (mode === 'focus') return 'Back to work.'
+  if (mode === 'longBreak') return 'Long break — actually get up.'
+  const minutes = Math.max(1, Math.round(plannedMs / 60_000))
+  return `${minutes} ${minutes === 1 ? 'minute' : 'minutes'} to breathe.`
+}
+
 export const MODE_LABEL = {
   focus: 'Focus',
   shortBreak: 'Short break',

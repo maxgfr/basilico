@@ -4,7 +4,7 @@ import { sound } from './sound'
 import { notify } from './notifications'
 import { createWakeLock } from './wakelock'
 import { useApp } from '../store/app'
-import { MODE_LABEL } from '../lib/format'
+import { MODE_LABEL, nextLabel } from '../lib/format'
 
 /**
  * How much warning each phase gets. A focus deserves a minute to wrap a thought
@@ -16,12 +16,6 @@ const WARNING_LABEL = {
   focus: 'Focus ends in a minute — start wrapping up.',
   shortBreak: 'Break ends in 30 seconds.',
   longBreak: 'Break ends in 30 seconds.',
-} as const
-
-const NEXT_LABEL = {
-  focus: 'Back to work.',
-  shortBreak: 'Five minutes to breathe.',
-  longBreak: 'Long break — actually get up.',
 } as const
 
 /**
@@ -147,8 +141,8 @@ export function useAlerts(): void {
 
       if (settings.notifications.enabled) {
         const finished = MODE_LABEL[event.record.mode]
-        const next = useApp.getState().timer.mode
-        void notify(`${finished} finished`, NEXT_LABEL[next])
+        const next = useApp.getState().timer
+        void notify(`${finished} finished`, nextLabel(next.mode, next.plannedMs))
       }
     }
   }, [pending, drainEvents, settings.sound, settings.notifications.enabled])
