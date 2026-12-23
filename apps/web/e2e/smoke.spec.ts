@@ -1,4 +1,4 @@
-import { expect, test } from '@playwright/test'
+import { expect, test, type Page } from '@playwright/test'
 
 const START = new Date('2026-07-31T09:00:00')
 
@@ -250,6 +250,8 @@ test('an archived task can still be found and brought back', async ({ page }) =>
 })
 
 test('two tabs of the same browser do not erase each other', async ({ page, context }) => {
+  // The row of the list, which is a button: the active task is also named under the timer.
+  const task = (tab: Page, name: string) => tab.getByRole('button', { name, exact: true })
   const second = await context.newPage()
   await second.clock.install({ time: START })
   await second.goto('/')
@@ -258,22 +260,32 @@ test('two tabs of the same browser do not erase each other', async ({ page, cont
 
   // The first tab was open before that task existed: its next save used to be
   // the whole state as it knew it, without the task.
-  await expect(page.getByText('From the second tab')).toBeVisible()
+  await expect(task(page, 'From the second tab')).toBeVisible()
   await page.getByLabel('Task title').fill('From the first tab')
   await page.getByRole('button', { name: 'Add' }).click()
 
-  await expect(second.getByText('From the first tab')).toBeVisible()
+  await expect(task(second, 'From the first tab')).toBeVisible()
   await second.reload()
-  await expect(second.getByText('From the first tab')).toBeVisible()
-  await expect(second.getByText('From the second tab')).toBeVisible()
+  await expect(task(second, 'From the first tab')).toBeVisible()
+  await expect(task(second, 'From the second tab')).toBeVisible()
 })
 
-test('a long task title does not widen the page on a phone', async ({ page }) => {
+test('no screen is wider than a phone, even with a long task title', async ({ page }) => {
   await page.setViewportSize({ width: 360, height: 780 })
   await page.getByLabel('Task title').fill('Read the whole report again and write the summary tonight')
   await page.getByRole('button', { name: 'Add' }).click()
   await expect(page.getByRole('button', { name: /^Actions for Read the whole/ })).toBeVisible()
+  // A finished session, or the stats have nothing to lay out.
+  await page.getByRole('button', { name: 'Start' }).click()
+  await page.getByRole('button', { name: 'Done — count it' }).click()
 
-  const wider = () => page.evaluate(() => document.documentElement.scrollWidth - innerWidth)
-  expect(await wider()).toBe(0)
+  const sections = page.getByRole('navigation', { name: 'Sections', exact: true })
+  for (const name of ['Timer', 'Stats', 'Settings']) {
+    const link = sections.getByRole('link', { name })
+    await link.click()
+    await expect(link).toHaveAttribute('aria-current', 'page')
+    // Not against `innerWidth`: on a phone it grows with a page that overflows.
+    const width = await page.evaluate(() => document.documentElement.scrollWidth)
+    expect(width, name).toBeLessThanOrEqual(360)
+  }
 })

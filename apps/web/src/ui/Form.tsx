@@ -46,7 +46,7 @@ export function Row({
         </label>
         {hint && <p className="text-ink-600 mt-0.5 text-xs">{hint}</p>}
       </div>
-      <div className="shrink-0">{children}</div>
+      <div className="sm:shrink-0">{children}</div>
     </div>
   )
 }

@@ -100,12 +100,12 @@ function Footer() {
 
 function TopBar({ route }: { route: RouteName }) {
   return (
-    <header className="flex items-center justify-between gap-4 py-5">
+    <header className="flex flex-wrap items-center justify-between gap-x-4 gap-y-2 py-5">
       <a href={ROUTES.timer.hash} className="text-lg font-semibold tracking-tight">
         basilico
       </a>
 
-      <div className="flex items-center gap-2">
+      <div className="flex flex-wrap items-center gap-2">
         <nav aria-label="Sections">
           <ul className="bg-ink-900 flex items-center gap-1 rounded-lg p-1">
             {(Object.keys(ROUTES) as RouteName[]).map((name) => (
