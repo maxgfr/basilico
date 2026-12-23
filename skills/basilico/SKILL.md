@@ -88,7 +88,8 @@ node scripts/basilico.mjs export | import <file>
 `--json` works on all of them. State lives in `~/.basilico/state.json`, or
 wherever `$BASILICO_STATE` points — one file, in the user's home rather than in
 a repository, because a work session is not a property of the project you happen
-to be sitting in.
+to be sitting in. When that file is damaged, every command stops with an error
+and leaves it as it is: tell the user, and do not delete it for them.
 
 ## What it deliberately does not do
 

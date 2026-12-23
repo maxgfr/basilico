@@ -52,9 +52,14 @@ There is no alarm: without a daemon, a command that is not running cannot ring.
 \`status\` catches up instead — a phase that expired while you were away is
 recorded at its real end time, not at the moment you asked.`
 
+const UNREADABLE = `The state file cannot be read, so it was left as it is and nothing was recorded.
+Repair it, or move it aside to start over. It is ~/.basilico/state.json, or
+wherever $BASILICO_STATE points.`
+
 export type Io = {
   now: number
   uid: () => string
+  /** Throws when there is a state and it cannot be read: nothing is written then. */
   readState: () => unknown
   writeState: (data: AppData) => void
   /** Reads a file the user named. Throws so `import` can report the failure. */
@@ -94,10 +99,18 @@ export function run(argv: readonly string[], io: Io): Outcome {
   }
 
   const deps: Deps = { now: io.now, uid: io.uid }
+  let stored: AppData
+  try {
+    stored = parseData(io.readState(), io.now)
+  } catch (error) {
+    const reason = error instanceof Error ? error.message : String(error)
+    return { stdout: '', stderr: `${UNREADABLE}\n${reason}`, code: 1 }
+  }
+
   // Every command starts by bringing the state up to date with the clock. The
   // state may well have moved on since the last one: acting on a stale reading
   // would close the wrong phase.
-  const data = reconcile(parseData(io.readState(), io.now), deps)
+  const data = reconcile(stored, deps)
   const result = dispatch(command, data, deps, flags, io)
 
   if (!result.ok) return { stdout: '', stderr: result.error, code: 1 }

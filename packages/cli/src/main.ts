@@ -2,6 +2,7 @@ import { mkdirSync, readFileSync, renameSync, writeFileSync } from 'node:fs'
 import { dirname, join } from 'node:path'
 import { homedir } from 'node:os'
 import { randomUUID } from 'node:crypto'
+import { readStateFile } from './file'
 import { run, type Io } from './run'
 import type { AppData } from './state'
 
@@ -33,15 +34,7 @@ export function main(argv: readonly string[]): number {
   const io: Io = {
     now: Date.now(),
     uid: randomUUID,
-    readState: () => {
-      try {
-        return JSON.parse(readFileSync(path, 'utf8')) as unknown
-      } catch {
-        // No file yet, or an unreadable one: `parseData` starts from the
-        // defaults rather than refusing to run.
-        return {}
-      }
-    },
+    readState: () => readStateFile(path),
     writeState: (data: AppData) => writeAtomic(path, `${JSON.stringify(data, null, 2)}\n`),
     readFile: (p: string) => readFileSync(p, 'utf8'),
   }

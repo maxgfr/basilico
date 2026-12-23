@@ -45,9 +45,9 @@ export function emptyData(settings: Settings = defaultSettings): AppData {
 }
 
 /**
- * Reads whatever is on disk without ever throwing. A work log is not worth
- * losing to a stray byte, and `parseSettings` already refuses to throw for the
- * same reason.
+ * Fills in what a state written by an earlier version lacks. A file that cannot
+ * be read at all does not get here: `readStateFile` throws, and `run` stops
+ * before it writes anything over it.
  */
 export function parseData(input: unknown, now: number): AppData {
   const raw = (typeof input === 'object' && input !== null ? input : {}) as Partial<AppData>
