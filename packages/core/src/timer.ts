@@ -203,8 +203,10 @@ function buildRecord(
   outcome: SessionOutcome,
 ): SessionRecord {
   const startedAt = state.startedAt ?? endedAt
-  const worked = Math.max(0, endedAt - startedAt - state.pausedTotalMs)
-  const overtime = state.endsAt !== null && endedAt > state.endsAt ? endedAt - state.endsAt : 0
+  // Both read the frozen clock of a paused phase: a pause that is still open is
+  // not in `pausedTotalMs` yet, and it is no more work than a closed one.
+  const worked = elapsedMs(state, endedAt)
+  const overtime = Math.max(0, -(remainingMs(state, endedAt) ?? 0))
   return {
     id: ctx.uid(),
     mode: state.mode,

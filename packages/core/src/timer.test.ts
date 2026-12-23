@@ -86,6 +86,39 @@ describe('pausing', () => {
     expect(record?.actualMs).toBe(17 * MIN)
   })
 
+  it('does not count a pause that is still open when the phase ends', () => {
+    const state = pause(running(), ctxAt(T0 + 2 * MIN))
+    const [record] = endedRecords(finish(state, ctxAt(T0 + 12 * MIN), 'completed').events)
+    expect(record?.actualMs).toBe(2 * MIN)
+    expect(record?.endedAt).toBe(T0 + 12 * MIN)
+  })
+
+  it('adds an open pause to the closed ones', () => {
+    let state = pause(running(), ctxAt(T0 + 2 * MIN))
+    state = resume(state, ctxAt(T0 + 5 * MIN))
+    state = pause(state, ctxAt(T0 + 9 * MIN))
+    const [record] = endedRecords(finish(state, ctxAt(T0 + 60 * MIN), 'voided').events)
+    expect(record?.actualMs).toBe(6 * MIN)
+    // Paused with time left on it: the hour gone by is not overtime either.
+    expect(record?.overtimeMs).toBe(0)
+  })
+
+  it('stops counting overtime at the pause', () => {
+    const opts = { mode: 'overtime' } as const
+    let state = advance(running(opts), ctxAt(T0 + 26 * MIN, opts)).state
+    state = pause(state, ctxAt(T0 + 27 * MIN, opts))
+    const [record] = endedRecords(finish(state, ctxAt(T0 + 40 * MIN, opts), 'completed').events)
+    expect(record?.actualMs).toBe(27 * MIN)
+    expect(record?.overtimeMs).toBe(2 * MIN)
+  })
+
+  it('records no negative time when the clock is set back during a pause', () => {
+    const state = pause(running(), ctxAt(T0 - 5 * MIN))
+    const [record] = endedRecords(finish(state, ctxAt(T0 - 3 * MIN), 'voided').events)
+    expect(record?.actualMs).toBe(0)
+    expect(record?.overtimeMs).toBe(0)
+  })
+
   it('a long pause costs no working time', () => {
     let state = running()
     state = pause(state, ctxAt(T0 + 10 * MIN))
