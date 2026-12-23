@@ -93,6 +93,16 @@ describe('SoundPlayer', () => {
     expect(alarm.every((osc) => osc.stoppedAt === STOPPED_NOW)).toBe(true)
   })
 
+  it('takes the scheduled alarm back when the volume goes to zero', () => {
+    sound.schedule('chime', 60_000, 0.6)
+    const alarm = [...created]
+    expect(alarm.length).toBeGreaterThan(0)
+
+    expect(sound.schedule('chime', 60_000, 0)).toBe(false)
+    expect(alarm.every((osc) => osc.stoppedAt === STOPPED_NOW)).toBe(true)
+    expect(created).toHaveLength(alarm.length)
+  })
+
   it('falls back to the chime rather than throwing on an unknown alarm', () => {
     // `sound.alarm` is a plain string in the schema, so an edited backup or a
     // future rename must not throw from inside a React effect.

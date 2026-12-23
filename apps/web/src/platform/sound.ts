@@ -97,11 +97,12 @@ class SoundPlayer {
 
   /**
    * Schedules the alarm for `delayMs` from now, accurate to the millisecond.
-   * `false` when there is no audio to schedule it on yet.
+   * `false` when there is no audio to schedule it on yet, or nothing to hear:
+   * turning the volume down to zero also takes back the one already scheduled.
    */
   schedule(name: AlarmName, delayMs: number, volume: number): boolean {
-    if (!this.ctx || volume <= 0) return false
     this.cancel()
+    if (!this.ctx || volume <= 0) return false
     this.voice(name, this.ctx.currentTime + Math.max(0, delayMs) / 1000, volume, 'cancellable')
     return true
   }
