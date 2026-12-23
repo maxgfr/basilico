@@ -135,6 +135,16 @@ describe('exports', () => {
     expect(row).toContain('25')
   })
 
+  it('still exports the rest when a session carries an impossible date', () => {
+    const damaged = { ...session, id: 's2', startedAt: 1e300, endedAt: -1e300 }
+    const rows = toCsv([damaged, session]).split('\n')
+    expect(rows[1]).toMatch(/^s2,focus,,,25,/)
+    expect(rows[2]).toContain('2026-07-31T08:00:00.000Z')
+
+    const output = JSON.parse(toOpenPomodoro([damaged, session])) as { pomodoros: unknown[] }
+    expect(output.pomodoros).toHaveLength(1)
+  })
+
   it('only exports pomodoros that really happened in Open Pomodoro format', () => {
     const output = JSON.parse(
       toOpenPomodoro([session, { ...session, id: 's2', outcome: 'voided' }]),

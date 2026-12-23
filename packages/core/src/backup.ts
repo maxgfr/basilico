@@ -149,13 +149,19 @@ function csvCell(value: string | number | null): string {
 
 const toMinutes = (ms: number) => Math.round((ms / 60_000) * 100) / 100
 
+/** `null` past what a date can hold: a damaged import must not take the whole export down. */
+function isoDate(ts: number): string | null {
+  const date = new Date(ts)
+  return Number.isNaN(date.getTime()) ? null : date.toISOString()
+}
+
 export function toCsv(sessions: readonly SessionRecord[]): string {
   const rows = sessions.map((s) =>
     [
       s.id,
       s.mode,
-      new Date(s.startedAt).toISOString(),
-      new Date(s.endedAt).toISOString(),
+      isoDate(s.startedAt),
+      isoDate(s.endedAt),
       toMinutes(s.plannedMs),
       toMinutes(s.actualMs),
       toMinutes(s.overtimeMs),
@@ -180,7 +186,8 @@ export function toCsv(sessions: readonly SessionRecord[]): string {
  * `duration` in whole minutes, `description` and `tags`.
  *
  * Only genuinely completed focus sessions are exported: the format describes
- * pomodoros that happened, it has no notion of a voided session or a break.
+ * pomodoros that happened, it has no notion of a voided session or a break. One
+ * without a possible date is left out too: `start_time` is not optional.
  */
 export function toOpenPomodoro(
   sessions: readonly SessionRecord[],
@@ -188,8 +195,9 @@ export function toOpenPomodoro(
 ): string {
   const pomodoros = sessions
     .filter((s) => s.mode === 'focus' && s.outcome === 'completed')
+    .filter((s) => isoDate(s.startedAt) !== null)
     .map((s) => ({
-      start_time: new Date(s.startedAt).toISOString(),
+      start_time: isoDate(s.startedAt),
       description: s.intention ?? titleOf(s.taskId) ?? '',
       duration: Math.max(1, Math.round(s.actualMs / 60_000)),
       tags: s.tag ? [s.tag] : [],
