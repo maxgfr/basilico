@@ -51,25 +51,28 @@ export function Figure({ title, summary, columns, rows, children, action, fromEn
         {children}
       </div>
 
-      <table className="sr-only">
-        <caption>
-          {title} — {summary}
-        </caption>
-        <thead>
-          <tr>
-            <th scope="col">{columns[0]}</th>
-            <th scope="col">{columns[1]}</th>
-          </tr>
-        </thead>
-        <tbody>
-          {rows.map(([label, value]) => (
-            <tr key={label}>
-              <th scope="row">{label}</th>
-              <td>{value}</td>
+      {/* Hidden by a box around it: a table keeps the width of its text, and widened the page. */}
+      <div className="sr-only">
+        <table>
+          <caption>
+            {title} — {summary}
+          </caption>
+          <thead>
+            <tr>
+              <th scope="col">{columns[0]}</th>
+              <th scope="col">{columns[1]}</th>
             </tr>
-          ))}
-        </tbody>
-      </table>
+          </thead>
+          <tbody>
+            {rows.map(([label, value]) => (
+              <tr key={label}>
+                <th scope="row">{label}</th>
+                <td>{value}</td>
+              </tr>
+            ))}
+          </tbody>
+        </table>
+      </div>
     </figure>
   )
 }

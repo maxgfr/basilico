@@ -272,7 +272,8 @@ test('two tabs of the same browser do not erase each other', async ({ page, cont
 
 test('no screen is wider than a phone, even with a long task title', async ({ page }) => {
   await page.setViewportSize({ width: 360, height: 780 })
-  await page.getByLabel('Task title').fill('Read the whole report again and write the summary tonight')
+  const title = 'Read the whole report again and write the summary tonight'
+  await page.getByLabel('Task title').fill(title)
   await page.getByRole('button', { name: 'Add' }).click()
   await expect(page.getByRole('button', { name: /^Actions for Read the whole/ })).toBeVisible()
   // A finished session, or the stats have nothing to lay out.
