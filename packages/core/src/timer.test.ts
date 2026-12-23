@@ -152,6 +152,23 @@ describe('session end and chaining', () => {
     expect(ended?.type === 'session-ended' && ended.lateByMs).toBe(15 * MIN)
   })
 
+  it('spends the focus it chains on the task active at that moment', () => {
+    const ctx = ctxAt(T0)
+    const first = startPhase(createTimerState(ctx.settings), ctx, { taskId: 'a', tag: 'one' })
+    const picked = (now: number, task: TimerContext['task']) => ({ ...ctxAt(now), task })
+
+    // Picked while the focus runs: that focus stays on the task it started with.
+    const onBreak = finish(first, picked(T0 + 25 * MIN, { id: 'b', tag: 'two' }), 'completed')
+    expect(endedRecords(onBreak.events)[0]).toMatchObject({ taskId: 'a', tag: 'one' })
+
+    const next = finish(onBreak.state, picked(T0 + 26 * MIN, { id: 'b', tag: 'two' }), 'skipped')
+    expect(next.state).toMatchObject({ mode: 'focus', taskId: 'b', tag: 'two' })
+
+    // No active task any more: the work is on none, not on a task that is over.
+    const free = finish(onBreak.state, picked(T0 + 26 * MIN, null), 'skipped')
+    expect(free.state).toMatchObject({ mode: 'focus', taskId: null, tag: null })
+  })
+
   it('chains the break automatically when the end just happened', () => {
     const result = advance(running(), ctxAt(T0 + 25 * MIN))
     expect(result.state.mode).toBe('shortBreak')

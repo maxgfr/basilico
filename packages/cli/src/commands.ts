@@ -106,6 +106,7 @@ const ctxFor = (data: AppData, deps: Deps): TimerContext => ({
   now: deps.now,
   settings: data.settings,
   uid: deps.uid,
+  task: data.tasks.find((t) => t.id === data.activeTaskId) ?? null,
 })
 
 /** Applies a core result: append to the log, credit the task, remember the end. */

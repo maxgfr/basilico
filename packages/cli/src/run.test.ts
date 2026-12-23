@@ -203,6 +203,21 @@ describe('tasks', () => {
     expect(out.stderr).toMatch(/matches 2 tasks/)
   })
 
+  it('credits the task picked during the break, not the one before it', () => {
+    const cli = harness()
+    cli.run('tasks', 'add', 'First')
+    cli.run('tasks', 'add', 'Second')
+    cli.run('start', '--task', 'First')
+    cli.at(T0 + 20 * MIN)
+    cli.run('done')
+
+    cli.run('tasks', 'start', 'Second')
+    cli.run('skip') // the break
+    cli.at(T0 + 40 * MIN)
+    cli.run('done')
+    expect(cli.state().tasks.map((t) => t.completedPomodoros)).toEqual([1, 1])
+  })
+
   it('picks the tag out of the title', () => {
     const cli = harness()
     cli.run('tasks', 'add', 'Write', 'the', 'core', '#basilico')

@@ -174,7 +174,10 @@ function refusing<T>(build: () => T): T {
 export const useApp = create<AppState>()(
   persist(
     (set, get) => {
-      const ctx = (now: number) => ({ now, settings: get().settings, uid })
+      const ctx = (now: number) => {
+        const { settings, tasks, activeTaskId } = get()
+        return { now, settings, uid, task: tasks.find((t) => t.id === activeTaskId) ?? null }
+      }
 
       /** Applies the core's events: log, counters, side-effect queue. */
       const commit = (result: { state: TimerState; events: TimerEvent[] }) => {

@@ -249,6 +249,24 @@ describe('ending a session by hand', () => {
     expect(state.tasks.at(0)?.completedPomodoros).toBe(1)
   })
 
+  it('credits the task picked during the break, not the one before it', async () => {
+    const user = userEvent.setup()
+    useApp.setState({
+      tasks: [taskNamed('First', 0), taskNamed('Second', 1, { tag: 'two' })],
+      activeTaskId: 'First',
+    })
+    render(<App />)
+
+    await user.click(screen.getByRole('button', { name: 'Start' }))
+    await user.click(screen.getByRole('button', { name: 'Done — count it' }))
+    await user.click(screen.getByRole('button', { name: 'Second' }))
+    await user.click(screen.getByRole('button', { name: 'Skip' }))
+    await user.click(screen.getByRole('button', { name: 'Done — count it' }))
+
+    expect(useApp.getState().tasks.map((t) => t.completedPomodoros)).toEqual([1, 1])
+    expect(useApp.getState().sessions.at(-1)).toMatchObject({ taskId: 'Second', tag: 'two' })
+  })
+
   it('abandoning records the time without counting a pomodoro', async () => {
     const user = userEvent.setup()
     render(<App />)

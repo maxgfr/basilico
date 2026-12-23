@@ -15,6 +15,8 @@ export type TimerContext = {
   now: number
   settings: Settings
   uid: () => string
+  /** The active task: what a focus that starts by itself is spent on. */
+  task?: { id: string; tag: string | null } | null
 }
 
 export type TimerEvent =
@@ -294,7 +296,14 @@ function closePhase(
     // aligned. One resumed after an absence starts *now* instead — dating it
     // back would hand over an already-expired phase, and the next tick would
     // close that one too, and the one after it.
-    const started = startPhase(idle, ctx, { at: justEnded ? endedAt : ctx.now, intention: null })
+    // It is spent on the task active now, not on the one the last focus had:
+    // another may have been picked during the break.
+    const task =
+      next === 'focus' && ctx.task !== undefined
+        ? { taskId: ctx.task?.id ?? null, tag: ctx.task?.tag ?? null }
+        : {}
+    const at = justEnded ? endedAt : ctx.now
+    const started = startPhase(idle, ctx, { ...task, at, intention: null })
     return { state: started, events: [...events, { type: 'phase-started', mode: next }] }
   }
 
