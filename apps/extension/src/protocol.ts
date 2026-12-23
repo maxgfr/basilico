@@ -21,8 +21,6 @@ export type Phase = {
   mode: Mode
   /** Absolute deadline in epoch ms, `null` when nothing is running. */
   endsAt: number | null
-  /** Title of the current task, for the notification body. */
-  taskTitle: string | null
 }
 
 export type AppMessage =

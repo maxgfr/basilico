@@ -32,7 +32,8 @@ test('an announced deadline arms an alarm, and clearing it removes the alarm', a
     await chrome.runtime.sendMessage({
       source: 'basilico-app',
       type: 'sync',
-      phase: { mode: 'focus', endsAt, taskTitle: 'Écrire le noyau' },
+      // The title is what a page on an older version still sends.
+      phase: { mode: 'focus', endsAt, taskTitle: 'Write the core' },
     })
     return {
       // `chrome.alarms.get` returns an Alarm object: the deadline is called
@@ -46,7 +47,8 @@ test('an announced deadline arms an alarm, and clearing it removes the alarm', a
   // The alarm carries the absolute deadline: nothing to catch up on if the
   // service worker falls asleep in the meantime.
   expect(armed.scheduledTime).toBe(endsAt)
-  expect(armed.phase).toMatchObject({ mode: 'focus', endsAt, taskTitle: 'Écrire le noyau' })
+  // The deadline and nothing about the work itself, as the README says.
+  expect(armed.phase).toEqual({ mode: 'focus', endsAt })
   expect(armed.badge).toBe('25')
 
   const cleared = await extensionPage.evaluate(async () => {
@@ -66,7 +68,7 @@ test('a deadline already in the past arms nothing', async ({ extensionPage }) =>
     await chrome.runtime.sendMessage({
       source: 'basilico-app',
       type: 'sync',
-      phase: { mode: 'focus', endsAt: Date.now() - 60_000, taskTitle: null },
+      phase: { mode: 'focus', endsAt: Date.now() - 60_000 },
     })
     return chrome.alarms.get('basilico-phase-end')
   })
@@ -97,7 +99,7 @@ test('the alarm actually fires a notification', async ({ extensionPage, backgrou
     await chrome.runtime.sendMessage({
       source: 'basilico-app',
       type: 'sync',
-      phase: { mode: 'focus', endsAt: Date.now() + 100, taskTitle: null },
+      phase: { mode: 'focus', endsAt: Date.now() + 100 },
     })
   })
 

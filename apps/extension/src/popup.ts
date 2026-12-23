@@ -29,9 +29,7 @@ function render(phase: Phase | null): string {
   const remaining = phase.endsAt - Date.now()
   return `
     <div class="time">${clock(remaining)}</div>
-    <div class="mode">${MODE_LABEL[phase.mode]}${
-      phase.taskTitle ? ` · ${phase.taskTitle}` : ''
-    }</div>
+    <div class="mode">${MODE_LABEL[phase.mode]}</div>
     <p class="hint">The alarm is armed. You can close the tab.</p>
     <a class="button" href="${APP_URL}" target="_blank" rel="noreferrer">Open basilico</a>`
 }

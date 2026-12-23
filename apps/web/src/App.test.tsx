@@ -648,6 +648,30 @@ describe('while the tab is in the background', () => {
   })
 })
 
+describe('the Chrome extension', () => {
+  it('is told the deadline, and not what you work on', async () => {
+    const post = vi.spyOn(window, 'postMessage').mockImplementation(() => {})
+    useApp.setState({ tasks: [taskNamed('Private matter', 0)], activeTaskId: 'Private matter' })
+    useApp.getState().startNow(Date.now())
+    render(<App />)
+    const data = { source: 'basilico-extension', type: 'ready', version: '1.0.0' }
+    // From the content script, which posts as the page itself.
+    const ready = new MessageEvent('message', { data })
+    Object.defineProperty(ready, 'source', { value: window })
+    act(() => void window.dispatchEvent(ready))
+
+    const { endsAt } = useApp.getState().timer
+    const sent = post.mock.calls.map(([message]) => message as unknown)
+    expect(sent).toContainEqual({
+      source: 'basilico-app',
+      type: 'sync',
+      phase: { mode: 'focus', endsAt },
+    })
+    expect(JSON.stringify(sent)).not.toContain('Private matter')
+    post.mockRestore()
+  })
+})
+
 describe('sound after a reload', () => {
   it('schedules the alarm of a running session at the first click', async () => {
     const starts = vi.fn<(at: number) => void>()

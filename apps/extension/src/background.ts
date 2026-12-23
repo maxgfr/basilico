@@ -33,7 +33,10 @@ async function paintBadge(phase: Phase | null): Promise<void> {
   await chrome.action.setBadgeBackgroundColor({ color: '#2f6f55' })
 }
 
-async function schedule(phase: Phase): Promise<void> {
+async function schedule({ mode, endsAt }: Phase): Promise<void> {
+  // Nothing else is kept: a page still open on an older version also sends the
+  // title of the task, and it has no business in here.
+  const phase: Phase = { mode, endsAt }
   await chrome.alarms.clear(ALARM)
   await chrome.storage.session.set({ [STORAGE_KEY]: phase })
 
@@ -83,7 +86,7 @@ chrome.alarms.onAlarm.addListener((alarm) => {
       type: 'basic',
       iconUrl: 'icons/icon-128.png',
       title: `${MODE_LABEL[mode]} finished`,
-      message: phase?.taskTitle ? `${NEXT_HINT[mode]} (${phase.taskTitle})` : NEXT_HINT[mode],
+      message: NEXT_HINT[mode],
       priority: 2,
       requireInteraction: true,
     })

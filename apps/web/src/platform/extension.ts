@@ -8,7 +8,8 @@ import { useApp } from '../store/app'
  * Web Push, hence a server. The extension sets a real system alarm instead.
  *
  * The app stays the single source of truth: it announces its deadline, the
- * extension merely alerts. The conversation goes through `window.postMessage`
+ * extension merely alerts. The deadline and the kind of phase are all it is told:
+ * what you work on stays in the page. The conversation goes through `window.postMessage`
  * and a content script, because the page has no reliable way of knowing the
  * extension's id.
  */
@@ -27,7 +28,6 @@ export function useExtensionBridge(): string | null {
   const [version, setVersion] = useState<string | null>(null)
 
   const timer = useApp((s) => s.timer)
-  const taskTitle = useApp((s) => s.tasks.find((t) => t.id === s.timer.taskId)?.title ?? null)
 
   useEffect(() => {
     const onMessage = (event: MessageEvent) => {
@@ -52,11 +52,8 @@ export function useExtensionBridge(): string | null {
       post({ type: 'clear' })
       return
     }
-    post({
-      type: 'sync',
-      phase: { mode: timer.mode, endsAt: timer.endsAt, taskTitle },
-    })
-  }, [version, timer.status, timer.endsAt, timer.mode, taskTitle])
+    post({ type: 'sync', phase: { mode: timer.mode, endsAt: timer.endsAt } })
+  }, [version, timer.status, timer.endsAt, timer.mode])
 
   return version
 }
