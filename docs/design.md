@@ -80,7 +80,8 @@ named `basilico-store`, behind a single storage module (`apps/web/src/platform/s
 - never writes over a saved state it cannot read (damaged, or from a newer version): a banner says
   so, nothing is saved, and "Download it and start over" moves it to a key of its own;
 - writes nothing until the saved state has been read, so the defaults rendered meanwhile can never
-  replace real data (the page itself waits for that read before it renders);
+  replace real data (the page itself waits two seconds for that read before it renders, and what is
+  done on it before the read ends is then added to the saved state);
 - never lets a refused write throw: it raises a banner saying the latest changes will not survive a
   reload, and pointing to the export;
 - copies a write still in flight to a localStorage journal when the page is hidden, because a tab

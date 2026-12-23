@@ -531,6 +531,7 @@ describe('a saved history that cannot be read', () => {
     await vi.waitFor(() => expect(blobs).toHaveLength(1))
 
     expect(screen.queryByRole('alert')).toBeNull()
+    expect(localStorage.getItem(STORAGE_KEY)).toContain('Written meanwhile')
     expect(Object.values({ ...localStorage })).toContain(damaged)
   })
 })

@@ -1,7 +1,13 @@
 import { create } from 'zustand'
 import { createJSONStorage, persist } from 'zustand/middleware'
-import { appStorage, refuseSaved, setAside, subscribeOutside } from '../platform/storage'
-import { SNAPSHOT_VERSION } from './snapshot'
+import {
+  appStorage,
+  refuseSaved,
+  setAside,
+  storageUnreadable,
+  subscribeOutside,
+} from '../platform/storage'
+import { replay, SNAPSHOT_VERSION } from './snapshot'
 import {
   addInterruption,
   advance,
@@ -151,6 +157,9 @@ const uid = () =>
   typeof crypto !== 'undefined' && 'randomUUID' in crypto
     ? crypto.randomUUID()
     : `${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 10)}`
+
+/** Whether the saved state has been read: until then, this page only has the defaults. */
+let loaded = false
 
 /** A saved state that parses but makes no sense must not be replaced by the next change. */
 function refusing<T>(build: () => T): T {
@@ -419,7 +428,10 @@ export const useApp = create<AppState>()(
       partialize: savedState,
       merge: (persisted, current) =>
         refusing(() => {
-          const saved = (persisted ?? {}) as Partial<SavedState>
+          const stored = (persisted ?? {}) as Partial<SavedState>
+          // The page shows up without waiting forever for the saved state. What was
+          // done on it meanwhile is added to that state, not lost to it.
+          const saved = loaded ? stored : replay(stored, savedState(current))
           const settings = parseSettings(saved.settings)
           return {
             ...current,
@@ -445,6 +457,9 @@ export const useApp = create<AppState>()(
       // Called on failure too (without a state): the interface must still
       // appear, on the defaults, and storage writes stay off until a read works.
       onRehydrateStorage: () => (state) => {
+        if (state) loaded = true
+        // What this page holds is then all there is: starting over keeps it.
+        else if (storageUnreadable()) loaded = false
         state?.tick(Date.now())
         useApp.setState({ hydrated: true })
       },
