@@ -270,23 +270,58 @@ test('two tabs of the same browser do not erase each other', async ({ page, cont
   await expect(task(second, 'From the second tab')).toBeVisible()
 })
 
+/** What sticks out of a screen `limit` pixels wide, by name, but for what its own box scrolls or hides. */
+function sticksOut(page: Page, limit: number): Promise<string[]> {
+  return page.evaluate((edge) => {
+    const contained = (el: Element): boolean => {
+      const box = el.parentElement
+      return box !== null && (getComputedStyle(box).overflowX !== 'visible' || contained(box))
+    }
+    const found: string[] = []
+    for (const el of document.body.querySelectorAll('*')) {
+      const right = Math.round(el.getBoundingClientRect().right)
+      if (right <= edge || contained(el)) continue
+      const text = (el.getAttribute('aria-label') ?? el.textContent ?? '').trim().slice(0, 40)
+      found.push(`<${el.tagName.toLowerCase()}> "${text}" ends at ${right} px`)
+    }
+    return found
+  }, limit)
+}
+
 test('no screen is wider than a phone, even with a long task title', async ({ page }) => {
   await page.setViewportSize({ width: 360, height: 780 })
+  // Soft: one run measures every screen, and says what is too wide on each.
+  const fits = async (screen: string) => {
+    expect.soft(await sticksOut(page, 360), screen).toEqual([])
+    // Not against `innerWidth`: on a phone it grows with a page that overflows.
+    const width = await page.evaluate(() => document.documentElement.scrollWidth)
+    expect.soft(width, screen).toBeLessThanOrEqual(360)
+  }
+  const open = async (name: string) => {
+    const sections = page.getByRole('navigation', { name: 'Sections', exact: true })
+    const link = sections.getByRole('link', { name })
+    await link.click()
+    await expect(link).toHaveAttribute('aria-current', 'page')
+  }
+
   const title = 'Read the whole report again and write the summary tonight'
   await page.getByLabel('Task title').fill(title)
   await page.getByRole('button', { name: 'Add' }).click()
   await expect(page.getByRole('button', { name: /^Actions for Read the whole/ })).toBeVisible()
-  // A finished session, or the stats have nothing to lay out.
+  await fits('Timer')
   await page.getByRole('button', { name: 'Start' }).click()
+  await expect(page.getByRole('button', { name: 'Done — count it' })).toBeVisible()
+  await fits('Timer, running')
+  // A finished session, or the stats have nothing to lay out.
   await page.getByRole('button', { name: 'Done — count it' }).click()
+  await expect(page.getByText('How did that session go?')).toBeVisible()
+  await fits('Timer, after a session')
 
-  const sections = page.getByRole('navigation', { name: 'Sections', exact: true })
-  for (const name of ['Timer', 'Stats', 'Settings']) {
-    const link = sections.getByRole('link', { name })
-    await link.click()
-    await expect(link).toHaveAttribute('aria-current', 'page')
-    // Not against `innerWidth`: on a phone it grows with a page that overflows.
-    const width = await page.evaluate(() => document.documentElement.scrollWidth)
-    expect(width, name).toBeLessThanOrEqual(360)
-  }
+  await open('Stats')
+  await fits('Stats')
+  await open('Settings')
+  await fits('Settings')
+  await page.getByRole('button', { name: 'Erase', exact: true }).click()
+  await expect(page.getByRole('button', { name: 'Yes, erase it all' })).toBeVisible()
+  await fits('Settings, about to erase')
 })

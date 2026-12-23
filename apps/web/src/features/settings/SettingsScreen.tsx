@@ -208,6 +208,7 @@ export function SettingsScreen() {
               ? 'The volume is at zero, so nothing will play.'
               : 'Pick one and hear it straight away.'
           }
+          wide
         >
           <div className="flex items-center gap-3">
             <div role="radiogroup" aria-label="Alarm" className="flex flex-wrap gap-2">

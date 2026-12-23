@@ -32,14 +32,21 @@ export function Row({
   hint,
   children,
   htmlFor,
+  wide = false,
 }: {
   label: string
   hint?: string
   children: ReactNode
   htmlFor?: string
+  /** The control leaves no room for its label on a phone: it goes below it there. */
+  wide?: boolean
 }) {
   return (
-    <div className="flex items-center justify-between gap-6">
+    <div
+      className={`flex justify-between ${
+        wide ? 'flex-col gap-2 sm:flex-row sm:items-center sm:gap-6' : 'items-center gap-6'
+      }`}
+    >
       <div className="min-w-0">
         <label htmlFor={htmlFor} className="text-ink-100 block text-sm">
           {label}
@@ -183,8 +190,8 @@ export function Choice<T extends string>({
   hint?: string
 }) {
   return (
-    <Row label={label} hint={hint}>
-      <div role="radiogroup" aria-label={label} className="bg-ink-900 flex rounded-lg p-1">
+    <Row label={label} hint={hint} wide>
+      <div role="radiogroup" aria-label={label} className="bg-ink-900 flex w-fit rounded-lg p-1">
         {options.map((option) => (
           <button
             key={option.value}

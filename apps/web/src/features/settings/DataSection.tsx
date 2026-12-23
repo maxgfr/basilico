@@ -143,6 +143,7 @@ export function DataSection() {
       <Row
         label="Erase everything"
         hint={`${sessions.length} sessions and ${tasks.length} tasks would be deleted for good.`}
+        wide={confirmingReset}
       >
         {confirmingReset ? (
           <div className="flex items-center gap-2">
