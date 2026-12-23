@@ -11,6 +11,7 @@ import {
   summarize,
 } from '@basilico/core'
 import { useApp } from '../../store/app'
+import { useToday } from '../timer/runtime'
 import { formatDuration } from '../../lib/format'
 import { Figure } from './Figure'
 import { DailyBars, Heatmap, HourProfile } from './charts'
@@ -20,23 +21,24 @@ export function StatsScreen() {
   const tasks = useApp((s) => s.tasks)
   const goalMinutes = useApp((s) => s.settings.dailyGoalMinutes)
 
+  // Drawn again when the day changes: every figure below ends on this one.
+  useToday()
+  const dayStart = startOfDay(Date.now())
+
   const stats = useMemo(() => {
-    const now = Date.now()
-    const dayStart = startOfDay(now)
     const today = summarize(sessionsBetween(sessions, dayStart, dayStart + 86_400_000 * 2))
     return {
-      now,
       today,
       all: summarize(sessions),
-      fortnight: dailySeries(sessions, 14, now),
-      year: dailySeries(sessions, 364, now),
+      fortnight: dailySeries(sessions, 14, dayStart),
+      year: dailySeries(sessions, 364, dayStart),
       hours: byHour(sessions),
       tags: byTag(sessions),
-      streak: currentStreak(sessions, now),
+      streak: currentStreak(sessions, dayStart),
       estimation: estimationAccuracy(tasks),
       annotated: annotatedSessions(sessions),
     }
-  }, [sessions, tasks])
+  }, [sessions, tasks, dayStart])
 
   if (sessions.length === 0) return <EmptyStats />
 

@@ -434,6 +434,35 @@ describe('tasks that must not go missing', () => {
     expect(screen.getByRole('region', { name: 'Today' })).toHaveTextContent('Unfinished')
   })
 
+  it('rolls the plan over at midnight on a page that never loses focus', () => {
+    vi.useFakeTimers({ now: new Date(2026, 6, 31, 23, 50) })
+    try {
+      useApp.setState({
+        tasks: [
+          taskNamed('Unfinished', 0),
+          taskNamed('Finished', 1, { status: 'done', completedAt: Date.now() }),
+        ],
+      })
+      render(<App />)
+      expect(screen.getByText('1 done today')).toBeInTheDocument()
+
+      // No focus, no click: only the clock moves.
+      act(() => void vi.advanceTimersByTime(11 * 60_000))
+      expect(useApp.getState().tasks[0]?.plannedFor).toBe('2026-08-01')
+      expect(screen.queryByText('1 done today')).toBeNull()
+      expect(visible('Unfinished')).toBeInTheDocument()
+    } finally {
+      vi.useRealTimers()
+    }
+  })
+
+  it('keeps the leftovers next to a task added before the page noticed the new day', () => {
+    useApp.setState({ tasks: [taskNamed('Unfinished', 0, { plannedFor: '2020-01-01' })] })
+    useApp.getState().addTask('New', 1, Date.now())
+    const today = dayKey(Date.now())
+    expect(useApp.getState().tasks.map((t) => t.plannedFor)).toEqual([today, today])
+  })
+
   it('moves a task past its neighbour, whatever other lists hold in between', async () => {
     const user = userEvent.setup()
     useApp.setState({

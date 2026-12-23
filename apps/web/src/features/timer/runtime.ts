@@ -1,8 +1,15 @@
 import { useEffect, useState } from 'react'
+import { addDays, dayKey, startOfDay } from '@basilico/core'
 import { useApp } from '../../store/app'
 
 /** Slack after the deadline: a background `setTimeout` can fire ~1 s late. */
 const DEADLINE_SLACK_MS = 60
+
+/**
+ * Longest wait before looking at the clock again. A timer does not run while the
+ * machine sleeps, so one armed hours ahead for midnight would be hours late.
+ */
+const DAY_CHECK_MS = 60_000
 
 /**
  * Display clock. Only runs while the page is visible and the timer is active: a
@@ -41,14 +48,21 @@ export function useNow(active: boolean, intervalMs = 250, whileHidden = false): 
   return now
 }
 
+/** The local day, for what is dated "today": the component is drawn again when it changes. */
+export function useToday(): string {
+  useApp((s) => s.today)
+  return dayKey(Date.now())
+}
+
 /**
- * Drives the timer forward. Three complementary triggers:
+ * Drives the timer forward. Four complementary triggers:
  *
  * 1. a single `setTimeout` armed on the deadline — un-nested, so it escapes
  *    Chrome's intensive throttling and fires at worst a second late;
  * 2. visibility coming back, `pageshow` (bfcache) and window `focus`, which
  *    cover the case where the tab was frozen or the machine slept;
- * 3. the display tick, as a net for when everything else failed.
+ * 3. midnight, on a page that stays in front the whole time;
+ * 4. the display tick, as a net for when everything else failed.
  */
 export function useTimerRuntime(): void {
   const tick = useApp((s) => s.tick)
@@ -62,6 +76,23 @@ export function useTimerRuntime(): void {
     const id = setTimeout(() => tick(Date.now()), delay)
     return () => clearTimeout(id)
   }, [running, endsAt, tick])
+
+  useEffect(() => {
+    let id: ReturnType<typeof setTimeout>
+    const arm = () => {
+      const now = Date.now()
+      const untilMidnight = addDays(startOfDay(now), 1) - now + DEADLINE_SLACK_MS
+      id = setTimeout(
+        () => {
+          tick(Date.now())
+          arm()
+        },
+        Math.min(untilMidnight, DAY_CHECK_MS),
+      )
+    }
+    arm()
+    return () => clearTimeout(id)
+  }, [tick])
 
   useEffect(() => {
     const reconcile = () => tick(Date.now())

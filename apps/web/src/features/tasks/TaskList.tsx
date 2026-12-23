@@ -12,6 +12,7 @@ import {
   type Task,
 } from '@basilico/core'
 import { useApp } from '../../store/app'
+import { useToday } from '../timer/runtime'
 import { Button } from '../../ui/Button'
 import { MenuItem, MenuSeparator, useMenu } from '../../ui/Menu'
 import { Pomodoros } from './Pomodoros'
@@ -47,7 +48,7 @@ export const TaskList = memo(function TaskList() {
   const addTask = useApp((s) => s.addTask)
   const setActiveTask = useApp((s) => s.setActiveTask)
 
-  const today = dayKey(Date.now())
+  const today = useToday()
   const plan = plannedFor(tasks, today)
   const open = plan.filter((t) => t.status === 'active')
   const done = plan.filter((t) => t.status === 'done')

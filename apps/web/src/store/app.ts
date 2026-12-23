@@ -83,6 +83,8 @@ type AppState = {
   /** Queue of side effects (sound, notification) drained by the runtime. */
   pending: TimerEvent[]
   hydrated: boolean
+  /** The local day last seen, so that what shows "today" is drawn again when it changes. */
+  today: string
   /** What an import or an erase replaced, kept in memory so it can be undone. */
   replaced: SavedState | null
 
@@ -219,14 +221,17 @@ export const useApp = create<AppState>()(
         resetsToday: { day: '', count: 0 },
         pending: [],
         hydrated: false,
+        today: dayKey(Date.now()),
         replaced: null,
 
         tick: (now) => {
           const { timer, tasks } = get()
           // A page left open over midnight: without this, yesterday's plan
           // drops out of today's list until the next reload.
-          const rolled = carryOver(tasks, dayKey(now))
-          if (rolled.some((task, i) => task !== tasks[i])) set({ tasks: rolled })
+          const today = dayKey(now)
+          const rolled = carryOver(tasks, today)
+          if (rolled.some((task, i) => task !== tasks[i])) set({ tasks: rolled, today })
+          else if (today !== get().today) set({ today })
 
           const result = advance(timer, ctx(now))
           if (result.state !== timer) commit(result)
@@ -310,7 +315,10 @@ export const useApp = create<AppState>()(
         },
 
         addTask: (raw, estimatedPomodoros, now) => {
-          const { tasks, activeTaskId } = get()
+          const { activeTaskId } = get()
+          // The first thing done after the machine slept through midnight: the
+          // new task must not make yesterday's leftovers disappear.
+          const tasks = carryOver(get().tasks, dayKey(now))
           const { title, tag } = parseTaskInput(raw)
           if (title === '') return
           const task = createTask(tasks, { title, tag, estimatedPomodoros }, now, uid())

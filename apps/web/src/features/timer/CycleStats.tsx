@@ -1,6 +1,5 @@
 import { Fragment, useMemo } from 'react'
 import {
-  dayKey,
   focusUntilLongBreak,
   isRunOpen,
   lastSession,
@@ -11,6 +10,7 @@ import {
   type Summary,
 } from '@basilico/core'
 import { useApp } from '../../store/app'
+import { useToday } from './runtime'
 import { formatDuration } from '../../lib/format'
 
 /**
@@ -34,7 +34,9 @@ export function CycleStats() {
   const resetsInRun = useApp((s) => s.resetsInRun)
   const resetsToday = useApp((s) => s.resetsToday)
 
-  // Recomputed when the log changes, not on every tick: none of these numbers
+  const day = useToday()
+
+  // Recomputed when the log or the day changes, not on every tick: none of these numbers
   // moves while a phase runs down.
   const { run, today, todayResets } = useMemo(() => {
     const now = Date.now()
@@ -52,9 +54,9 @@ export function CycleStats() {
           : null,
       today: summarize(sessionsBetween(sessions, dayStart, dayStart + 2 * 86_400_000)),
       // A tally from a day gone by is not today's, whatever it still holds.
-      todayResets: resetsToday.day === dayKey(now) ? resetsToday.count : 0,
+      todayResets: resetsToday.day === day ? resetsToday.count : 0,
     }
-  }, [sessions, timer.status, runStartedAt, resetsToday])
+  }, [sessions, timer.status, runStartedAt, resetsToday, day])
 
   const runParts = run ? countParts(run, resetsInRun) : null
   const todayParts = countParts(today, todayResets)
