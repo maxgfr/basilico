@@ -7,9 +7,10 @@ const DEADLINE_SLACK_MS = 60
 /**
  * Display clock. Only runs while the page is visible and the timer is active: a
  * hidden tab burning CPU is exactly what gets it frozen by Chrome's Energy
- * Saver, and repainting off-screen is worth nothing anyway.
+ * Saver, and repainting off-screen is worth nothing anyway. The floating window
+ * is the exception (`whileHidden`): it is there to be read from another tab.
  */
-export function useNow(active: boolean, intervalMs = 250): number {
+export function useNow(active: boolean, intervalMs = 250, whileHidden = false): number {
   const [now, setNow] = useState(() => Date.now())
 
   useEffect(() => {
@@ -17,7 +18,7 @@ export function useNow(active: boolean, intervalMs = 250): number {
     let id: ReturnType<typeof setInterval> | undefined
 
     const start = () => {
-      if (id !== undefined || document.visibilityState !== 'visible') return
+      if (id !== undefined || (!whileHidden && document.visibilityState !== 'visible')) return
       setNow(Date.now())
       id = setInterval(() => setNow(Date.now()), intervalMs)
     }
@@ -26,7 +27,8 @@ export function useNow(active: boolean, intervalMs = 250): number {
       clearInterval(id)
       id = undefined
     }
-    const onVisibility = () => (document.visibilityState === 'visible' ? start() : stop())
+    const onVisibility = () =>
+      whileHidden || document.visibilityState === 'visible' ? start() : stop()
 
     start()
     document.addEventListener('visibilitychange', onVisibility)
@@ -34,7 +36,7 @@ export function useNow(active: boolean, intervalMs = 250): number {
       stop()
       document.removeEventListener('visibilitychange', onVisibility)
     }
-  }, [active, intervalMs])
+  }, [active, intervalMs, whileHidden])
 
   return now
 }

@@ -24,13 +24,13 @@ export function App() {
   useExtensionBridge()
 
   return (
-    <div className="mx-auto flex min-h-full max-w-5xl flex-col px-5">
+    <div className="mx-auto flex min-h-full max-w-5xl flex-col pr-[max(1.25rem,env(safe-area-inset-right))] pl-[max(1.25rem,env(safe-area-inset-left))]">
       <TopBar route={route} />
       <StorageWarning />
 
       <main className="flex-1">
         {route === 'timer' && (
-          <div className="grid gap-10 lg:grid-cols-[1fr_20rem] lg:items-start lg:gap-14">
+          <div className="grid grid-cols-[minmax(0,1fr)] gap-10 lg:grid-cols-[minmax(0,1fr)_20rem] lg:items-start lg:gap-14">
             <TimerScreen />
             <aside className="lg:pt-10">
               <TaskList />

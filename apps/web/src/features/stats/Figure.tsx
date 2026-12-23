@@ -1,4 +1,4 @@
-import type { ReactNode } from 'react'
+import { useCallback, type ReactNode } from 'react'
 
 type Props = {
   title: string
@@ -9,6 +9,8 @@ type Props = {
   rows: [string, string][]
   children: ReactNode
   action?: ReactNode
+  /** Opens scrolled to the right: on a phone, the recent days are what fits. */
+  fromEnd?: boolean
 }
 
 /**
@@ -19,7 +21,14 @@ type Props = {
  * canvas chart renders nothing at all into the accessibility tree — that is the
  * main reason these charts are hand-written instead of pulled from a library.
  */
-export function Figure({ title, summary, columns, rows, children, action }: Props) {
+export function Figure({ title, summary, columns, rows, children, action, fromEnd }: Props) {
+  const scroller = useCallback(
+    (node: HTMLDivElement | null) => {
+      if (node && fromEnd) node.scrollLeft = node.scrollWidth
+    },
+    [fromEnd],
+  )
+
   return (
     <figure className="border-ink-800 bg-ink-900/40 rounded-xl border p-5">
       <figcaption className="mb-4 flex items-baseline justify-between gap-4">
@@ -33,6 +42,7 @@ export function Figure({ title, summary, columns, rows, children, action }: Prop
         its content is mouse-only. WCAG 2.1.1.
       */}
       <div
+        ref={scroller}
         className="focus-visible:outline-ink-300 overflow-x-auto rounded focus-visible:outline-2 focus-visible:outline-offset-4"
         tabIndex={0}
         role="group"

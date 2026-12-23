@@ -91,6 +91,7 @@ export function StatsScreen() {
 
       <Figure
         title="Across the year"
+        fromEnd
         summary="One cell per day; the lighter the cell, the less focus that day."
         columns={['Day', 'Focus']}
         rows={stats.year

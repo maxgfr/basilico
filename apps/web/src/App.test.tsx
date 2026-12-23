@@ -1,9 +1,9 @@
-import { render, screen } from '@testing-library/react'
+import { act, render, screen } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
-import { afterEach, beforeEach, describe, expect, it } from 'vitest'
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { App } from './App'
 import { STORAGE_KEY, useApp } from './store/app'
-import { createTimerState, defaultSettings } from '@basilico/core'
+import { createBackup, createTimerState, dayKey, defaultSettings, type Task } from '@basilico/core'
 
 /** Resets the store and storage: tests must not contaminate each other. */
 function resetApp() {
@@ -19,8 +19,24 @@ function resetApp() {
     resetsInRun: 0,
     resetsToday: { day: '', count: 0 },
     pending: [],
+    replaced: null,
   })
 }
+
+const taskNamed = (title: string, order: number, patch: Partial<Task> = {}): Task => ({
+  id: title,
+  title,
+  notes: null,
+  tag: null,
+  estimatedPomodoros: 1,
+  completedPomodoros: 0,
+  status: 'active',
+  order,
+  createdAt: 0,
+  completedAt: null,
+  plannedFor: dayKey(Date.now()),
+  ...patch,
+})
 
 beforeEach(resetApp)
 afterEach(() => {
@@ -349,5 +365,223 @@ describe('number fields', () => {
     await user.clear(focus)
     await user.tab()
     expect(useApp.getState().settings.durations.focus).toBe(25)
+  })
+})
+
+describe('tasks that must not go missing', () => {
+  const visible = (title: string) => screen.queryByRole('button', { name: `Actions for ${title}` })
+
+  it('keeps a backlog task you tick off on the list of what is done today', async () => {
+    const user = userEvent.setup()
+    useApp.setState({ tasks: [taskNamed('Later', 0, { plannedFor: null })] })
+    render(<App />)
+
+    await user.click(screen.getByRole('checkbox', { name: 'Complete Later' }))
+    expect(screen.getByText('1 done today')).toBeInTheDocument()
+    expect(visible('Later')).toBeInTheDocument()
+  })
+
+  it('reopens a done task sent back to the backlog', async () => {
+    const user = userEvent.setup()
+    useApp.setState({ tasks: [taskNamed('Again', 0, { status: 'done', completedAt: 1 })] })
+    render(<App />)
+
+    await user.click(screen.getByRole('button', { name: 'Actions for Again' }))
+    await user.click(screen.getByRole('button', { name: 'Move to the backlog' }))
+    expect(visible('Again')).toBeInTheDocument()
+  })
+
+  it('rolls the plan over when the page stays open past midnight', () => {
+    useApp.setState({ tasks: [taskNamed('Unfinished', 0, { plannedFor: '2020-01-01' })] })
+    render(<App />)
+    act(() => void window.dispatchEvent(new Event('focus')))
+    expect(screen.getByRole('region', { name: 'Today' })).toHaveTextContent('Unfinished')
+  })
+
+  it('moves a task past its neighbour, whatever other lists hold in between', async () => {
+    const user = userEvent.setup()
+    useApp.setState({
+      tasks: [
+        taskNamed('Waiting', 0, { plannedFor: null }),
+        taskNamed('One', 1),
+        taskNamed('Two', 2),
+      ],
+    })
+    render(<App />)
+
+    await user.click(screen.getByRole('button', { name: 'Actions for One' }))
+    await user.click(screen.getByRole('button', { name: 'Move down' }))
+    const names = screen.getAllByRole('button', { name: /^(One|Two)$/ })
+    expect(names.map((b) => b.getAttribute('aria-label'))).toEqual(['Two', 'One'])
+  })
+
+  it('asks twice before deleting an archived task too', async () => {
+    const user = userEvent.setup()
+    useApp.setState({ tasks: [taskNamed('Old', 0, { status: 'archived' })] })
+    render(<App />)
+
+    await user.click(screen.getByRole('button', { name: 'Delete Old' }))
+    expect(useApp.getState().tasks).toHaveLength(1)
+    await user.click(screen.getByRole('button', { name: 'Yes, delete it' }))
+    expect(useApp.getState().tasks).toHaveLength(0)
+  })
+
+  it('removes the tag when it is taken out of the title', async () => {
+    const user = userEvent.setup()
+    useApp.setState({ tasks: [taskNamed('Tagged', 0, { tag: 'work' })] })
+    render(<App />)
+
+    await user.click(screen.getByRole('button', { name: 'Actions for Tagged' }))
+    await user.click(screen.getByRole('button', { name: 'Edit' }))
+    const title = screen.getByLabelText('Title of Tagged')
+    await user.clear(title)
+    await user.type(title, 'Tagged')
+    await user.click(screen.getByRole('button', { name: 'Save' }))
+    expect(useApp.getState().tasks[0]?.tag).toBeNull()
+  })
+
+  it('takes the estimate you type after emptying the field', async () => {
+    const user = userEvent.setup()
+    render(<App />)
+
+    await user.type(screen.getByLabelText('Task title'), 'Three')
+    const estimate = screen.getByLabelText('Estimated pomodoros')
+    await user.clear(estimate)
+    await user.type(estimate, '3')
+    await user.click(screen.getByRole('button', { name: 'Add' }))
+    // It used to snap back to 1, and the 3 made it 13.
+    expect(useApp.getState().tasks[0]?.estimatedPomodoros).toBe(3)
+  })
+})
+
+describe('replacing everything', () => {
+  it('can undo an import, and an erase', async () => {
+    const user = userEvent.setup()
+    useApp.setState({ tasks: [taskNamed('Months of work', 0)] })
+    window.location.hash = '#/settings'
+    render(<App />)
+
+    const other = createBackup(defaultSettings, [], [taskNamed('Other', 0)], 0)
+    await user.upload(
+      screen.getByLabelText('Backup file to import'),
+      new File([JSON.stringify(other)], 'backup.json', { type: 'application/json' }),
+    )
+    await screen.findByText(/Imported/)
+    expect(useApp.getState().tasks[0]?.title).toBe('Other')
+    await user.click(screen.getByRole('button', { name: 'Undo' }))
+    expect(useApp.getState().tasks[0]?.title).toBe('Months of work')
+
+    await user.click(screen.getByRole('button', { name: 'Erase' }))
+    await user.click(screen.getByRole('button', { name: 'Yes, erase it all' }))
+    expect(useApp.getState().tasks).toHaveLength(0)
+    await user.click(screen.getByRole('button', { name: 'Undo' }))
+    expect(useApp.getState().tasks[0]?.title).toBe('Months of work')
+  })
+})
+
+describe('a note still being typed', () => {
+  it('is saved when its panel goes away with the break', async () => {
+    const user = userEvent.setup()
+    render(<App />)
+    await user.click(screen.getByRole('button', { name: 'Start' }))
+    await user.click(screen.getByRole('button', { name: 'Done — count it' }))
+    await user.type(screen.getByLabelText('Session note'), 'Half a thought')
+
+    await user.click(screen.getByRole('button', { name: 'Skip' }))
+    expect(useApp.getState().sessions[0]?.note).toBe('Half a thought')
+  })
+
+  it('is not saved when it is dismissed', async () => {
+    const user = userEvent.setup()
+    render(<App />)
+    await user.click(screen.getByRole('button', { name: 'Start' }))
+    await user.click(screen.getByRole('button', { name: 'Done — count it' }))
+    await user.type(screen.getByLabelText('Session note'), 'Never mind')
+
+    await user.click(screen.getByRole('button', { name: 'Dismiss' }))
+    expect(useApp.getState().sessions[0]?.note).toBeNull()
+  })
+})
+
+describe('keyboard', () => {
+  it('presses the button the keyboard is on with Space', async () => {
+    const user = userEvent.setup()
+    window.location.hash = '#/settings'
+    render(<App />)
+
+    const before = useApp.getState().settings.autoStartBreaks
+    while (document.activeElement?.getAttribute('aria-label') !== 'Never stop on its own') {
+      await user.tab()
+      if (document.activeElement === document.body) throw new Error('switch not reachable')
+    }
+    await user.keyboard(' ')
+    expect(useApp.getState().settings.autoStartBreaks).toBe(!before)
+    expect(useApp.getState().timer.status).toBe('idle')
+  })
+
+  it('still starts and pauses with Space after a click on another button', async () => {
+    const user = userEvent.setup()
+    render(<App />)
+    await user.click(screen.getByRole('button', { name: 'Start' }))
+    await user.click(screen.getByRole('button', { name: 'Skip' }))
+
+    await user.keyboard(' ')
+    expect(useApp.getState().timer.status).toBe('paused')
+    expect(useApp.getState().sessions).toHaveLength(1)
+  })
+})
+
+describe('while the tab is in the background', () => {
+  afterEach(() => {
+    vi.useRealTimers()
+    vi.restoreAllMocks()
+  })
+
+  it('keeps counting down in the tab title', () => {
+    vi.useFakeTimers()
+    render(<App />)
+    act(() => useApp.getState().startNow(Date.now()))
+    expect(document.title).toContain('25:00')
+
+    vi.spyOn(document, 'visibilityState', 'get').mockReturnValue('hidden')
+    act(() => void document.dispatchEvent(new Event('visibilitychange')))
+    act(() => void vi.advanceTimersByTime(60_000))
+    expect(document.title).toContain('24:00')
+  })
+})
+
+describe('sound after a reload', () => {
+  it('schedules the alarm of a running session at the first click', async () => {
+    const starts = vi.fn<(at: number) => void>()
+    const node = () => ({
+      connect: vi.fn<() => void>(),
+      addEventListener: vi.fn<() => void>(),
+      frequency: { value: 0 },
+      gain: {
+        setValueAtTime: vi.fn<() => void>(),
+        exponentialRampToValueAtTime: vi.fn<() => void>(),
+      },
+      start: starts,
+      stop: vi.fn<() => void>(),
+    })
+    vi.stubGlobal(
+      'AudioContext',
+      class {
+        state = 'running'
+        currentTime = 0
+        createOscillator = node
+        createGain = node
+      },
+    )
+    // Already running when the page opens: "Start" is not pressed again.
+    useApp.getState().startNow(Date.now())
+    const user = userEvent.setup()
+    render(<App />)
+    expect(starts).not.toHaveBeenCalled()
+
+    await user.click(screen.getByLabelText('Task title'))
+    await vi.waitFor(() => expect(starts).toHaveBeenCalled())
+    expect(starts.mock.calls[0]?.[0]).toBeGreaterThan(24 * 60)
+    vi.unstubAllGlobals()
   })
 })

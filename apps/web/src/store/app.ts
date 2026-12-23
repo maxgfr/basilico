@@ -1,6 +1,6 @@
 import { create } from 'zustand'
 import { createJSONStorage, persist } from 'zustand/middleware'
-import { appStorage } from '../platform/storage'
+import { appStorage, subscribeOutside } from '../platform/storage'
 import {
   addInterruption,
   advance,
@@ -77,6 +77,8 @@ type AppState = {
   /** Queue of side effects (sound, notification) drained by the runtime. */
   pending: TimerEvent[]
   hydrated: boolean
+  /** What an import or an erase replaced, kept in memory so it can be undone. */
+  replaced: SavedState | null
 
   tick: (now: number) => void
   toggle: (now: number) => void
@@ -95,16 +97,54 @@ type AppState = {
   renameTask: (id: string, raw: string) => void
   planTask: (id: string, day: string | null) => void
   annotateLast: (patch: SessionAnnotation) => void
+  annotate: (id: string, patch: SessionAnnotation) => void
   editTask: (id: string, patch: Partial<Task>) => void
   setStatus: (id: string, status: TaskStatus, now: number) => void
   dropTask: (id: string) => void
-  moveTask: (id: string, to: number) => void
+  /** Puts a task in the place of its neighbour in the list it is shown in. */
+  moveTask: (id: string, neighbourId: string) => void
   setActiveTask: (id: string | null) => void
 
   exportBackup: (now: number) => Backup
   replaceAll: (backup: Backup) => void
   clearEverything: () => void
+  undoReplace: () => void
 }
+
+/**
+ * What is saved. `pending` and `hydrated` are ephemeral: persisting them would
+ * replay a sound on reload and lie about the hydration state.
+ *
+ * `lastEnded`, on the other hand, is persisted on purpose: it is the "your
+ * session ended X ago" message. Without it, someone who closes the tab mid-focus
+ * and comes back later would never see the very information the catch-up exists
+ * for.
+ */
+const savedState = (state: AppState) => ({
+  settings: state.settings,
+  timer: state.timer,
+  sessions: state.sessions,
+  tasks: state.tasks,
+  activeTaskId: state.activeTaskId,
+  lastEnded: state.lastEnded,
+  // Closing the tab in the middle of a run must not wipe its count.
+  runStartedAt: state.runStartedAt,
+  resetsInRun: state.resetsInRun,
+  resetsToday: state.resetsToday,
+})
+
+type SavedState = Pick<
+  AppState,
+  | 'settings'
+  | 'timer'
+  | 'sessions'
+  | 'tasks'
+  | 'activeTaskId'
+  | 'lastEnded'
+  | 'runStartedAt'
+  | 'resetsInRun'
+  | 'resetsToday'
+>
 
 const uid = () =>
   typeof crypto !== 'undefined' && 'randomUUID' in crypto
@@ -158,8 +198,18 @@ export const useApp = create<AppState>()(
         resetsToday: { day: '', count: 0 },
         pending: [],
         hydrated: false,
+        replaced: null,
 
-        tick: (now) => commit(advance(get().timer, ctx(now))),
+        tick: (now) => {
+          const { timer, tasks } = get()
+          // A page left open over midnight: without this, yesterday's plan
+          // drops out of today's list until the next reload.
+          const rolled = carryOver(tasks, dayKey(now))
+          if (rolled.some((task, i) => task !== tasks[i])) set({ tasks: rolled })
+
+          const result = advance(timer, ctx(now))
+          if (result.state !== timer) commit(result)
+        },
 
         startNow: (now) => {
           const state = get()
@@ -251,7 +301,15 @@ export const useApp = create<AppState>()(
 
         renameTask: (id, raw) => set({ tasks: renameTaskCore(get().tasks, id, raw) }),
 
-        planTask: (id, day) => set({ tasks: planTaskCore(get().tasks, id, day) }),
+        planTask: (id, day) => {
+          let { tasks } = get()
+          // The backlog only holds open tasks: a done one sent there as it is
+          // would be in no list at all.
+          if (day === null && tasks.find((t) => t.id === id)?.status === 'done') {
+            tasks = setTaskStatus(tasks, id, 'active', 0)
+          }
+          set({ tasks: planTaskCore(tasks, id, day) })
+        },
 
         /**
          * Annotates the session that just ended. The only write the append-only
@@ -266,10 +324,20 @@ export const useApp = create<AppState>()(
           })
         },
 
+        annotate: (id, patch) => {
+          if (get().lastEnded?.record.id === id) return get().annotateLast(patch)
+          set({ sessions: annotateSession(get().sessions, id, patch) })
+        },
+
         editTask: (id, patch) => set({ tasks: updateTaskCore(get().tasks, id, patch) }),
 
         setStatus: (id, status, now) => {
-          const tasks = setTaskStatus(get().tasks, id, status, now)
+          let tasks = setTaskStatus(get().tasks, id, status, now)
+          // Ticked off straight from the backlog: it was done today, and without
+          // a day it would leave every list, with no way to reopen it.
+          if (status === 'done' && tasks.find((t) => t.id === id)?.plannedFor === null) {
+            tasks = planTaskCore(tasks, id, dayKey(now))
+          }
           const activeTaskId =
             status === 'active' || get().activeTaskId !== id ? get().activeTaskId : null
           set({ tasks, activeTaskId })
@@ -281,7 +349,15 @@ export const useApp = create<AppState>()(
             activeTaskId: get().activeTaskId === id ? null : get().activeTaskId,
           }),
 
-        moveTask: (id, to) => set({ tasks: reorderTasks(get().tasks, id, to) }),
+        // The order is shared by every list, so a position within one of them
+        // says nothing: the place to take is the neighbour's.
+        moveTask: (id, neighbourId) => {
+          const { tasks } = get()
+          const to = tasks
+            .toSorted((a, b) => a.order - b.order)
+            .findIndex((t) => t.id === neighbourId)
+          if (to !== -1) set({ tasks: reorderTasks(tasks, id, to) })
+        },
         setActiveTask: (id) => set({ activeTaskId: id }),
 
         exportBackup: (now) => {
@@ -291,6 +367,7 @@ export const useApp = create<AppState>()(
 
         replaceAll: (backup) =>
           set({
+            replaced: savedState(get()),
             settings: backup.settings,
             sessions: backup.sessions,
             tasks: backup.tasks,
@@ -304,6 +381,7 @@ export const useApp = create<AppState>()(
 
         clearEverything: () =>
           set({
+            replaced: savedState(get()),
             sessions: [],
             tasks: [],
             activeTaskId: null,
@@ -313,31 +391,21 @@ export const useApp = create<AppState>()(
             resetsInRun: 0,
             resetsToday: { day: '', count: 0 },
           }),
+
+        // Swapped rather than dropped: an undo pressed by mistake is undone too.
+        undoReplace: () => {
+          const { replaced } = get()
+          if (!replaced) return
+          set({ ...replaced, replaced: savedState(get()) })
+          get().tick(Date.now())
+        },
       }
     },
     {
       name: STORAGE_KEY,
       version: 1,
       storage: createJSONStorage(() => appStorage),
-      // `pending` and `hydrated` are ephemeral: persisting them would replay a
-      // sound on reload and lie about the hydration state.
-      //
-      // `lastEnded`, on the other hand, is persisted on purpose: it is the
-      // "your session ended X ago" message. Without it, someone who closes the
-      // tab mid-focus and comes back later would never see the very information
-      // the catch-up exists for.
-      partialize: (state) => ({
-        settings: state.settings,
-        timer: state.timer,
-        sessions: state.sessions,
-        tasks: state.tasks,
-        activeTaskId: state.activeTaskId,
-        lastEnded: state.lastEnded,
-        // Closing the tab in the middle of a run must not wipe its count.
-        runStartedAt: state.runStartedAt,
-        resetsInRun: state.resetsInRun,
-        resetsToday: state.resetsToday,
-      }),
+      partialize: savedState,
       merge: (persisted, current) => {
         const saved = (persisted ?? {}) as Partial<AppState>
         const settings = parseSettings(saved.settings)
@@ -371,3 +439,7 @@ export const useApp = create<AppState>()(
     },
   ),
 )
+
+// Another tab saved: take its state before touching anything, or the next click
+// here would write this tab's older copy over it.
+subscribeOutside(() => void useApp.persist.rehydrate())

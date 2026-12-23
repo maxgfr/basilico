@@ -1,4 +1,4 @@
-import { useEffect, useRef } from 'react'
+import { useEffect, useRef, useState } from 'react'
 import type { AlarmName } from './sound'
 import { sound } from './sound'
 import { notify } from './notifications'
@@ -38,10 +38,29 @@ export function useAlerts(): void {
   const scheduledFor = useRef<number | null>(null)
   const wakeLock = useRef<ReturnType<typeof createWakeLock> | null>(null)
 
+  const live = timer.status === 'running' || timer.status === 'overtime'
+
+  // A page reloaded in the middle of a session is running with no audio: the
+  // browser only allows it after a gesture, and "Start" will not be pressed
+  // again. So any click or key will do.
+  const [audio, setAudio] = useState(sound.unlocked)
+  useEffect(() => {
+    if (!live || !settings.sound.enabled) return
+    const unlock = () => {
+      if (sound.unlocked) setAudio(true)
+      else void sound.unlock().then(() => setAudio(sound.unlocked))
+    }
+    window.addEventListener('pointerdown', unlock)
+    window.addEventListener('keydown', unlock)
+    return () => {
+      window.removeEventListener('pointerdown', unlock)
+      window.removeEventListener('keydown', unlock)
+    }
+  }, [live, settings.sound.enabled])
+
   // Scheduling the alarm on the absolute deadline. That is what makes it ring
   // on time even if the tab gets throttled or frozen in the meantime.
   useEffect(() => {
-    const live = timer.status === 'running' || timer.status === 'overtime'
     if (!live || timer.endsAt === null || !settings.sound.enabled) {
       sound.cancel()
       scheduledFor.current = null
@@ -49,10 +68,12 @@ export function useAlerts(): void {
     }
     const delay = timer.endsAt - Date.now()
     if (delay < 0) return
-    sound.schedule(settings.sound.alarm as AlarmName, delay, settings.sound.volume)
-    scheduledFor.current = timer.endsAt
+    const alarm = settings.sound.alarm as AlarmName
+    const scheduled = sound.schedule(alarm, delay, settings.sound.volume)
+    scheduledFor.current = scheduled ? timer.endsAt : null
   }, [
-    timer.status,
+    live,
+    audio,
     timer.endsAt,
     settings.sound.enabled,
     settings.sound.alarm,
@@ -89,7 +110,7 @@ export function useAlerts(): void {
     if (ticking) sound.startTicking(settings.sound.volume)
     else sound.stopTicking()
     return () => sound.stopTicking()
-  }, [settings.sound.ticking, settings.sound.volume, timer.status, timer.mode])
+  }, [settings.sound.ticking, settings.sound.volume, timer.status, timer.mode, audio])
 
   // Optional wake lock.
   useEffect(() => {

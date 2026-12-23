@@ -7,8 +7,10 @@ import './index.css'
 
 // The service worker makes the app installable and usable offline, and it is
 // also what shows notifications: `new Notification()` throws a TypeError on
-// Android. `autoUpdate` silently loads the next version.
-registerSW({ immediate: true })
+// Android. `autoUpdate` silently fetches the next version, which the next visit
+// opens. Not this one: reloading the page as soon as it is ready would throw away
+// what is being typed, and leave a running session without sound.
+registerSW({ immediate: true, onNeedReload() {} })
 
 const root = document.getElementById('root')
 if (!root) throw new Error('#root not found')

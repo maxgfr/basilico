@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useId, useState, type FormEvent } from 'react'
+import { memo, useCallback, useEffect, useId, useState, type FormEvent } from 'react'
 import {
   archivedTasks,
   backlog,
@@ -6,6 +6,7 @@ import {
   dayLoad,
   knownTags,
   needsBreakdown,
+  parseTaskInput,
   plannedFor,
   timeByTask,
   type Task,
@@ -30,7 +31,14 @@ import { formatDuration } from '../../lib/format'
 const FIELD =
   'border-ink-800 bg-ink-950 placeholder:text-ink-600 focus:border-ink-600 min-w-0 rounded-lg border px-3 text-base outline-none'
 
-export function TaskList() {
+/**
+ * Read when the form is sent, not on every key: corrected while typing, an
+ * emptied field snapped back to 1 and the "3" typed next made it 13.
+ */
+const parseEstimate = (text: string) => Math.max(1, Math.round(Number(text)) || 1)
+
+/** `memo`: the app renders again with every change of the timer, a long list must not. */
+export const TaskList = memo(function TaskList() {
   const tasks = useApp((s) => s.tasks)
   const sessions = useApp((s) => s.sessions)
   const activeTaskId = useApp((s) => s.activeTaskId)
@@ -76,7 +84,7 @@ export function TaskList() {
                 key={task.id}
                 task={task}
                 index={index}
-                count={open.length}
+                list={open}
                 spentMs={spent.get(task.id) ?? 0}
                 active={task.id === activeTaskId}
                 onActivate={() => setActiveTask(task.id)}
@@ -100,7 +108,7 @@ export function TaskList() {
                   key={task.id}
                   task={task}
                   index={index}
-                  count={done.length}
+                  list={done}
                   spentMs={spent.get(task.id) ?? 0}
                   active={false}
                   onActivate={() => setActiveTask(task.id)}
@@ -138,7 +146,7 @@ export function TaskList() {
                 key={task.id}
                 task={task}
                 index={index}
-                count={waiting.length}
+                list={waiting}
                 spentMs={spent.get(task.id) ?? 0}
                 active={task.id === activeTaskId}
                 onActivate={() => setActiveTask(task.id)}
@@ -173,7 +181,7 @@ export function TaskList() {
       )}
     </div>
   )
-}
+})
 
 /**
  * What the plan actually asks of you, in time rather than in counters.
@@ -219,7 +227,8 @@ function EmptyTasks({ hasBacklog }: { hasBacklog: boolean }) {
 type RowProps = {
   task: Task
   index: number
-  count: number
+  /** The list the row is shown in, in order. */
+  list: Task[]
   spentMs: number
   active: boolean
   onActivate: () => void
@@ -238,12 +247,12 @@ type RowProps = {
 function RowMenu({
   task,
   index,
-  count,
+  list,
   onEdit,
 }: {
   task: Task
   index: number
-  count: number
+  list: Task[]
   onEdit: () => void
 }) {
   const setStatus = useApp((s) => s.setStatus)
@@ -251,6 +260,8 @@ function RowMenu({
   const moveTask = useApp((s) => s.moveTask)
   const plan = useApp((s) => s.planTask)
   const menu = useMenu('end')
+  const above = list[index - 1]
+  const below = list[index + 1]
   const [confirmingDelete, setConfirmingDelete] = useState(false)
 
   const planned = task.plannedFor !== null
@@ -299,13 +310,13 @@ function RowMenu({
           <MenuSeparator>Order</MenuSeparator>
           <MenuItem
             label="Move up"
-            disabled={index === 0}
-            onClick={() => index > 0 && run(() => moveTask(task.id, index - 1))}
+            disabled={!above}
+            onClick={() => above && run(() => moveTask(task.id, above.id))}
           />
           <MenuItem
             label="Move down"
-            disabled={index === count - 1}
-            onClick={() => index < count - 1 && run(() => moveTask(task.id, index + 1))}
+            disabled={!below}
+            onClick={() => below && run(() => moveTask(task.id, below.id))}
           />
 
           <MenuSeparator>Remove</MenuSeparator>
@@ -354,7 +365,7 @@ function TaskEditor({ task, onDone }: { task: Task; onDone: () => void }) {
 
   const [title, setTitle] = useState(task.tag ? `${task.title} #${task.tag}` : task.title)
   const [notes, setNotes] = useState(task.notes ?? '')
-  const [estimate, setEstimate] = useState(task.estimatedPomodoros)
+  const [estimate, setEstimate] = useState(String(task.estimatedPomodoros))
 
   // Focus moved by hand rather than with `autoFocus`: the attribute is a
   // usability problem when a page loads with it, but here the field only appears
@@ -387,7 +398,9 @@ function TaskEditor({ task, onDone }: { task: Task; onDone: () => void }) {
     rename(task.id, title)
     editTask(task.id, {
       notes: notes.trim() === '' ? null : notes.trim(),
-      estimatedPomodoros: Math.max(1, Math.round(estimate) || 1),
+      estimatedPomodoros: parseEstimate(estimate),
+      // The field shows the tag, so a tag taken out of it is a tag removed.
+      tag: parseTaskInput(title).tag,
     })
     onDone()
   }
@@ -417,7 +430,7 @@ function TaskEditor({ task, onDone }: { task: Task; onDone: () => void }) {
               min={1}
               max={20}
               value={estimate}
-              onChange={(e) => setEstimate(Math.max(1, Number(e.target.value) || 1))}
+              onChange={(e) => setEstimate(e.target.value)}
               aria-label={`Estimated pomodoros for ${task.title}`}
               className={`${FIELD} tabular h-11 w-16 px-2 text-center`}
             />
@@ -436,7 +449,7 @@ function TaskEditor({ task, onDone }: { task: Task; onDone: () => void }) {
   )
 }
 
-function TaskRow({ task, index, count, spentMs, active, onActivate }: RowProps) {
+function TaskRow({ task, index, list, spentMs, active, onActivate }: RowProps) {
   const setStatus = useApp((s) => s.setStatus)
   const [editing, setEditing] = useState(false)
   const isDone = task.status === 'done'
@@ -518,7 +531,7 @@ function TaskRow({ task, index, count, spentMs, active, onActivate }: RowProps) 
           )}
         </button>
 
-        <RowMenu task={task} index={index} count={count} onEdit={() => setEditing(true)} />
+        <RowMenu task={task} index={index} list={list} onEdit={() => setEditing(true)} />
       </div>
     </li>
   )
@@ -533,6 +546,21 @@ function TaskRow({ task, index, count, spentMs, active, onActivate }: RowProps) 
 function ArchivedRow({ task }: { task: Task }) {
   const editTask = useApp((s) => s.editTask)
   const dropTask = useApp((s) => s.dropTask)
+  const [confirmingDelete, setConfirmingDelete] = useState(false)
+
+  if (confirmingDelete) {
+    return (
+      <li className="bg-ink-900 flex items-center gap-2 rounded-xl py-1 pr-1 pl-3">
+        <span className="text-ink-600 min-w-0 flex-1 truncate text-sm">{task.title}</span>
+        <Button variant="danger" size="sm" onClick={() => dropTask(task.id)}>
+          Yes, delete it
+        </Button>
+        <Button variant="ghost" size="sm" onClick={() => setConfirmingDelete(false)}>
+          Cancel
+        </Button>
+      </li>
+    )
+  }
 
   return (
     <li className="hover:bg-ink-900 flex items-center gap-2 rounded-xl py-1 pr-1 pl-3 transition-colors duration-150 motion-reduce:transition-none">
@@ -551,7 +579,7 @@ function ArchivedRow({ task }: { task: Task }) {
         size="icon"
         aria-label={`Delete ${task.title}`}
         title={`Delete ${task.title}`}
-        onClick={() => dropTask(task.id)}
+        onClick={() => setConfirmingDelete(true)}
       >
         <span aria-hidden="true">✕</span>
       </Button>
@@ -567,15 +595,15 @@ function AddTaskForm({
   onAdd: (raw: string, estimatedPomodoros: number) => void
 }) {
   const [raw, setRaw] = useState('')
-  const [estimate, setEstimate] = useState(1)
+  const [estimate, setEstimate] = useState('1')
   const listId = `tags-${useId()}`
 
   const submit = (event: FormEvent) => {
     event.preventDefault()
     if (raw.trim() === '') return
-    onAdd(raw, estimate)
+    onAdd(raw, parseEstimate(estimate))
     setRaw('')
-    setEstimate(1)
+    setEstimate('1')
   }
 
   return (
@@ -594,7 +622,7 @@ function AddTaskForm({
           min={1}
           max={20}
           value={estimate}
-          onChange={(e) => setEstimate(Math.max(1, Number(e.target.value) || 1))}
+          onChange={(e) => setEstimate(e.target.value)}
           aria-label="Estimated pomodoros"
           title="Estimated pomodoros"
           className={`${FIELD} bg-ink-900 tabular h-11 w-12 shrink-0 px-1 text-center`}

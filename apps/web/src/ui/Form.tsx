@@ -161,7 +161,7 @@ export function NumberField({
             if (e.key === 'Enter') e.currentTarget.blur()
             if (e.key === 'Escape') setDraft(null)
           }}
-          className="border-ink-800 bg-ink-900 tabular focus:border-ink-600 h-9 w-20 rounded-lg border px-3 text-right text-sm outline-none"
+          className="border-ink-800 bg-ink-900 tabular focus:border-ink-600 h-9 w-20 rounded-lg border px-3 text-right text-base outline-none"
         />
         {suffix && <span className="text-ink-600 w-12 text-xs">{suffix}</span>}
       </div>

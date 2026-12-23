@@ -248,3 +248,32 @@ test('an archived task can still be found and brought back', async ({ page }) =>
     page.getByRole('region', { name: 'Backlog' }).getByText('Someday maybe'),
   ).toBeVisible()
 })
+
+test('two tabs of the same browser do not erase each other', async ({ page, context }) => {
+  const second = await context.newPage()
+  await second.clock.install({ time: START })
+  await second.goto('/')
+  await second.getByLabel('Task title').fill('From the second tab')
+  await second.getByRole('button', { name: 'Add' }).click()
+
+  // The first tab was open before that task existed: its next save used to be
+  // the whole state as it knew it, without the task.
+  await expect(page.getByText('From the second tab')).toBeVisible()
+  await page.getByLabel('Task title').fill('From the first tab')
+  await page.getByRole('button', { name: 'Add' }).click()
+
+  await expect(second.getByText('From the first tab')).toBeVisible()
+  await second.reload()
+  await expect(second.getByText('From the first tab')).toBeVisible()
+  await expect(second.getByText('From the second tab')).toBeVisible()
+})
+
+test('a long task title does not widen the page on a phone', async ({ page }) => {
+  await page.setViewportSize({ width: 360, height: 780 })
+  await page.getByLabel('Task title').fill('Read the whole report again and write the summary tonight')
+  await page.getByRole('button', { name: 'Add' }).click()
+  await expect(page.getByRole('button', { name: /^Actions for Read the whole/ })).toBeVisible()
+
+  const wider = () => page.evaluate(() => document.documentElement.scrollWidth - innerWidth)
+  expect(await wider()).toBe(0)
+})

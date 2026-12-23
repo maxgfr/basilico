@@ -8,13 +8,16 @@ import type { StateStorage } from 'zustand/middleware'
  * all of them. The session log only ever grows, so it does not belong there —
  * once another site has filled the quota, every write here would fail.
  *
- * Three rules the store relies on:
+ * The rules the store relies on:
  * - state written by an earlier version under the same name in localStorage is
  *   moved here once, then removed (the key is this app's own);
  * - nothing is written before the stored state has been read, so a default
  *   state rendered during the read can never overwrite real data;
- * - a write that fails never throws into the UI: it raises `storageFailed`,
- *   which the interface turns into a visible warning;
+ * - a read or a write that fails never throws into the UI: it raises
+ *   `storageFailed`, which the interface turns into a visible warning;
+ * - several tabs share this state, and each write is a full snapshot: a tab
+ *   that has not seen the latest one must not write over it. A counter saved
+ *   next to the state tells, and the tab left behind reads the state again;
  * - IndexedDB is asynchronous, and a tab closed right after a change can take
  *   the write down with it. A write still in flight when the page is hidden is
  *   copied, synchronously, to a localStorage journal that the next load reads
@@ -45,6 +48,22 @@ export function storageFailed(): boolean {
   return failed
 }
 
+const outside = new Set<() => void>()
+const channel = typeof BroadcastChannel === 'undefined' ? null : new BroadcastChannel(DB_NAME)
+
+function notifyOutside(): void {
+  if (!ready) return
+  for (const listener of outside) listener()
+}
+
+channel?.addEventListener('message', notifyOutside)
+
+/** Called when another tab has saved: what this one holds is out of date. */
+export function subscribeOutside(listener: () => void): () => void {
+  outside.add(listener)
+  return () => outside.delete(listener)
+}
+
 export function subscribeStorage(listener: () => void): () => void {
   listeners.add(listener)
   return () => listeners.delete(listener)
@@ -71,18 +90,60 @@ function open(): Promise<IDBDatabase> {
   return connection
 }
 
-async function run<T>(
+/** Runs `action` in one transaction and resolves once it is committed. */
+async function run(
   txMode: IDBTransactionMode,
-  action: (store: IDBObjectStore) => IDBRequest<T>,
-): Promise<T> {
+  action: (store: IDBObjectStore) => void,
+): Promise<void> {
   const db = await open()
-  return new Promise<T>((resolve, reject) => {
+  return new Promise<void>((resolve, reject) => {
     const tx = db.transaction(STORE, txMode)
-    const request = action(tx.objectStore(STORE))
-    tx.addEventListener('complete', () => resolve(request.result))
+    tx.addEventListener('complete', () => resolve())
     tx.addEventListener('error', () => reject(tx.error))
     tx.addEventListener('abort', () => reject(tx.error))
+    action(tx.objectStore(STORE))
   })
+}
+
+/** How many times the state has been saved, by any tab. */
+const revisionKey = (name: string) => `${name}:revision`
+
+/** The revision and the value this page last read or wrote. */
+let revision = 0
+let saved: string | null = null
+
+async function read(name: string): Promise<string | null> {
+  let value: unknown
+  let found: unknown
+  await run('readonly', (store) => {
+    const state = store.get(name)
+    const counter = store.get(revisionKey(name))
+    state.addEventListener('success', () => (value = state.result))
+    counter.addEventListener('success', () => (found = counter.result))
+  })
+  revision = typeof found === 'number' ? found : 0
+  saved = typeof value === 'string' ? value : null
+  return saved
+}
+
+/** Saves `value`, unless another tab has saved since: `false` then, and nothing is written. */
+async function write(name: string, value: string): Promise<boolean> {
+  let next: number | null = null
+  await run('readwrite', (store) => {
+    const counter = store.get(revisionKey(name))
+    counter.addEventListener('success', () => {
+      // No counter: an earlier version's data, or site data wiped under this tab.
+      if (typeof counter.result === 'number' && counter.result !== revision) return
+      next = revision + 1
+      store.put(value, name)
+      store.put(next, revisionKey(name))
+    })
+  })
+  if (next === null) return false
+  revision = next
+  saved = value
+  channel?.postMessage('saved')
+  return true
 }
 
 function readLocal(name: string): string | null {
@@ -107,18 +168,23 @@ async function pickMode(): Promise<'idb' | 'local'> {
 
 /** Writes go one after the other: each is a full snapshot, and the last one must win. */
 let queue: Promise<void> = Promise.resolve()
-/** The snapshot not yet committed to IndexedDB, if any. */
-let inFlight: { name: string; value: string } | null = null
-/** Whether this page wrote a journal that a later commit has made stale. */
-let journaled = false
+/** The snapshot not yet committed to IndexedDB, if any, and the revision it is to become. */
+let inFlight: { name: string; value: string; revision: number } | null = null
 
 const journalKey = (name: string) => `${name}:unsaved`
+const journalRevisionKey = (name: string) => `${journalKey(name)}:revision`
+
+/** What a page closed mid-write left, unless the state has been saved since. */
+function readJournal(name: string): string | null {
+  const due = readLocal(journalRevisionKey(name))
+  return due === null || revision < Number(due) ? readLocal(journalKey(name)) : null
+}
 
 function writeJournal(): void {
   if (!inFlight) return
   try {
     localStorage.setItem(journalKey(inFlight.name), inFlight.value)
-    journaled = true
+    localStorage.setItem(journalRevisionKey(inFlight.name), String(inFlight.revision))
   } catch {
     /* best effort: the IndexedDB write may still land */
   }
@@ -127,6 +193,7 @@ function writeJournal(): void {
 function dropJournal(name: string): void {
   try {
     localStorage.removeItem(journalKey(name))
+    localStorage.removeItem(journalRevisionKey(name))
   } catch {
     /* nothing we can do */
   }
@@ -137,6 +204,9 @@ if (typeof window !== 'undefined') {
   document.addEventListener('visibilitychange', () => {
     if (document.visibilityState === 'hidden') writeJournal()
   })
+  window.addEventListener('storage', (event) => {
+    if (mode === 'local' && event.key?.startsWith('basilico:')) notifyOutside()
+  })
 }
 
 export const appStorage: StateStorage = {
@@ -145,32 +215,33 @@ export const appStorage: StateStorage = {
       ready = true
       return readLocal(name)
     }
-    // The last change of a page closed mid-write is newer than anything here.
-    const journal = readLocal(journalKey(name))
-    if (journal !== null) {
-      await run('readwrite', (store) => store.put(journal, name))
-      dropJournal(name)
-      ready = true
-      return journal
-    }
-    // A read that fails throws: the store then stays on its defaults in memory
-    // and writes nothing, rather than replacing data it could not see.
-    const stored = await run<unknown>('readonly', (store) => store.get(name))
-    if (typeof stored === 'string') {
-      ready = true
-      return stored
-    }
-    const legacy = readLocal(name)
-    if (legacy !== null) {
-      await run('readwrite', (store) => store.put(legacy, name))
-      try {
-        localStorage.removeItem(name)
-      } catch {
-        /* moved anyway; the old copy is ignored from now on */
+    try {
+      // Read again after another tab saved: let this page's own writes settle.
+      await queue
+      const stored = await read(name)
+      // The last change of a page closed mid-write is newer than anything here.
+      const journal = ready ? null : readJournal(name)
+      const newer = journal ?? (stored === null ? readLocal(name) : null)
+      if (newer !== null) {
+        await write(name, newer)
+        try {
+          localStorage.removeItem(name)
+        } catch {
+          /* moved anyway; the old copy is ignored from now on */
+        }
       }
+      if (!ready) {
+        dropJournal(name)
+        setFailed(false)
+      }
+      ready = true
+      return newer ?? stored
+    } catch (error) {
+      // The store stays on what it has in memory and writes nothing, rather
+      // than replacing data it could not see. That must not be silent.
+      setFailed(true)
+      throw error
     }
-    ready = true
-    return legacy
   },
 
   setItem(name, value) {
@@ -184,19 +255,20 @@ export const appStorage: StateStorage = {
       }
       return
     }
-    const snapshot = { name, value }
+    // Same as what is saved (a tick, a dismissed alert): nothing to write, and
+    // nothing to tell the other tabs.
+    if (value === saved && inFlight === null) return
+    const snapshot = { name, value, revision: (inFlight?.revision ?? revision) + 1 }
     inFlight = snapshot
     queue = queue
-      .then(() => run('readwrite', (store) => store.put(value, name)))
+      .then(() => write(name, value))
       .then(
-        () => {
-          if (inFlight !== snapshot) return
-          inFlight = null
+        (written) => {
+          // Whichever tab left a journal, this save is newer than it.
+          if (written) dropJournal(name)
+          if (inFlight === snapshot) inFlight = null
           setFailed(false)
-          if (journaled) {
-            journaled = false
-            dropJournal(name)
-          }
+          if (!written) notifyOutside()
         },
         () => setFailed(true),
       )
@@ -204,6 +276,7 @@ export const appStorage: StateStorage = {
   },
 
   removeItem(name) {
+    saved = null
     if (mode === 'local') {
       try {
         localStorage.removeItem(name)
@@ -230,5 +303,6 @@ export function resetStorageForTests(): void {
   failed = false
   queue = Promise.resolve()
   inFlight = null
-  journaled = false
+  revision = 0
+  saved = null
 }

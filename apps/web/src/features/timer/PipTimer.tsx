@@ -15,7 +15,7 @@ export function PipTimer({ target }: { target: Window }) {
   const timer = useApp((s) => s.timer)
   const toggle = useApp((s) => s.toggle)
   const live = timer.status === 'running' || timer.status === 'overtime'
-  const now = useNow(live)
+  const now = useNow(live, 250, true)
 
   const remaining = remainingMs(timer, now)
   const countingUp = remaining === null

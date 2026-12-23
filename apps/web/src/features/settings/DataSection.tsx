@@ -1,5 +1,5 @@
 import { useRef, useState } from 'react'
-import { parseBackup, toCsv, toOpenPomodoro } from '@basilico/core'
+import { dayKey, parseBackup, toCsv, toOpenPomodoro } from '@basilico/core'
 import { useApp } from '../../store/app'
 import { Button } from '../../ui/Button'
 import { Row, Section } from '../../ui/Form'
@@ -10,10 +10,11 @@ function download(filename: string, content: string, type: string) {
   link.href = url
   link.download = filename
   link.click()
-  URL.revokeObjectURL(url)
+  // Later, not now: Safari has not started reading it yet.
+  setTimeout(() => URL.revokeObjectURL(url), 10_000)
 }
 
-const stamp = () => new Date().toISOString().slice(0, 10)
+const stamp = () => dayKey(Date.now())
 
 export function DataSection() {
   const sessions = useApp((s) => s.sessions)
@@ -21,6 +22,8 @@ export function DataSection() {
   const exportBackup = useApp((s) => s.exportBackup)
   const replaceAll = useApp((s) => s.replaceAll)
   const clearEverything = useApp((s) => s.clearEverything)
+  const replaced = useApp((s) => s.replaced)
+  const undoReplace = useApp((s) => s.undoReplace)
 
   const fileInput = useRef<HTMLInputElement>(null)
   const [message, setMessage] = useState<{ tone: 'ok' | 'error'; text: string } | null>(null)
@@ -66,7 +69,10 @@ export function DataSection() {
         <Button
           variant="ghost"
           disabled={sessions.length === 0}
-          onClick={() => download(`basilico-sessions-${stamp()}.csv`, toCsv(sessions), 'text/csv')}
+          // The byte-order mark is what makes Excel read the file as UTF-8.
+          onClick={() =>
+            download(`basilico-sessions-${stamp()}.csv`, `\uFEFF${toCsv(sessions)}`, 'text/csv')
+          }
         >
           Export CSV
         </Button>
@@ -99,6 +105,9 @@ export function DataSection() {
             accept="application/json,.json"
             aria-label="Backup file to import"
             className="sr-only"
+            // The button beside it opens it: a second, invisible stop on the
+            // way through the page would only lose the keyboard.
+            tabIndex={-1}
             onChange={(e) => {
               const file = e.target.files?.[0]
               if (file) void onImport(file)
@@ -113,6 +122,22 @@ export function DataSection() {
         <output className={`text-sm ${message.tone === 'error' ? 'text-danger' : 'text-focus'}`}>
           {message.text}
         </output>
+      )}
+
+      {replaced && (
+        <Row
+          label="Changed your mind?"
+          hint={`Puts back what was here before: ${replaced.sessions.length} sessions and ${replaced.tasks.length} tasks. Until this page is closed or reloaded.`}
+        >
+          <Button
+            onClick={() => {
+              undoReplace()
+              setMessage({ tone: 'ok', text: 'Put back.' })
+            }}
+          >
+            Undo
+          </Button>
+        </Row>
       )}
 
       <Row

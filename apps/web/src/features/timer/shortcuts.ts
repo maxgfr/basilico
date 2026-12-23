@@ -23,11 +23,24 @@ function isTyping(target: EventTarget | null): boolean {
   )
 }
 
+const isButton = (target: EventTarget | null) =>
+  target instanceof HTMLElement && target.closest('button, summary') !== null
+
 export function useKeyboardShortcuts(): void {
   useEffect(() => {
+    // A button reached with the keyboard is pressed with Space, everywhere. One
+    // that merely kept the focus after a click is not: Space stays Start/Pause.
+    let pointed = false
+    const onPointerDown = () => {
+      pointed = true
+    }
+
     const onKeyDown = (event: KeyboardEvent) => {
+      if (event.key === 'Tab') pointed = false
       if (event.metaKey || event.ctrlKey || event.altKey) return
-      if (isTyping(event.target)) return
+      // A key held down would start, pause and start again.
+      if (event.repeat || isTyping(event.target)) return
+      if (event.key === ' ' && !pointed && isButton(event.target)) return
 
       const store = useApp.getState()
       const now = Date.now()
@@ -65,7 +78,11 @@ export function useKeyboardShortcuts(): void {
       }
     }
 
+    window.addEventListener('pointerdown', onPointerDown, true)
     window.addEventListener('keydown', onKeyDown)
-    return () => window.removeEventListener('keydown', onKeyDown)
+    return () => {
+      window.removeEventListener('pointerdown', onPointerDown, true)
+      window.removeEventListener('keydown', onKeyDown)
+    }
   }, [])
 }

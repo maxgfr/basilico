@@ -1,7 +1,6 @@
 import { useEffect } from 'react'
 import { remainingMs } from '@basilico/core'
 import { useApp } from '../store/app'
-import { useNow } from '../features/timer/runtime'
 import { MODE_LABEL, formatClock } from '../lib/format'
 
 const MODE_COLOR = {
@@ -19,19 +18,27 @@ const MODE_COLOR = {
 export function useDocumentTitle(): void {
   const timer = useApp((s) => s.timer)
   const live = timer.status === 'running' || timer.status === 'overtime'
-  // One second is plenty for a tab title: no need to repaint four times a second.
-  const now = useNow(live, 1000)
 
+  // On its own interval, and not through `useNow`: that one stops while the page
+  // is hidden, which is exactly when the title is read — and as state it would
+  // render the whole app again every second.
   useEffect(() => {
-    const remaining = remainingMs(timer, now)
-    if (!live || remaining === null) {
-      document.title = timer.status === 'paused' ? 'Paused — basilico' : 'basilico'
-    } else {
-      const clock = formatClock(Math.abs(remaining))
-      const sign = remaining < 0 ? '+' : ''
-      document.title = `${sign}${clock} · ${MODE_LABEL[timer.mode]} — basilico`
+    const paint = () => {
+      const remaining = remainingMs(timer, Date.now())
+      if (!live || remaining === null) {
+        document.title = timer.status === 'paused' ? 'Paused — basilico' : 'basilico'
+      } else {
+        const clock = formatClock(Math.abs(remaining))
+        const sign = remaining < 0 ? '+' : ''
+        document.title = `${sign}${clock} · ${MODE_LABEL[timer.mode]} — basilico`
+      }
     }
-  }, [timer, live, now])
+
+    paint()
+    if (!live) return
+    const id = setInterval(paint, 1000)
+    return () => clearInterval(id)
+  }, [timer, live])
 
   useEffect(() => {
     const link = document.querySelector<HTMLLinkElement>('link[rel="icon"]')

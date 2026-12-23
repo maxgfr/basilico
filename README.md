@@ -42,9 +42,9 @@ These are the usual complaints about web-based timers. Better said upfront.
   session is recorded at its real end time, with an "ended 15 minutes ago" note — and the
   [Chrome extension](#chrome-extension) genuinely covers the closed-tab case.
 - **Your data lives in your browser.** Clearing site data wipes it. Safari additionally deletes all
-  storage for sites you haven't visited in 7 days. The app asks for persistent storage and offers a
-  one-click export — use it.
-- **No sync.** One browser, one history. Export and import to move to another machine.
+  storage for sites you haven't visited in 7 days. Settings can ask the browser for persistent
+  storage and has a one-click export — use both.
+- **No sync.** One browser, one history — tabs of that browser follow each other. Export and import to move to another machine.
 - **The extension always rings the same alarm.** It runs its own offscreen audio, and the protocol
   only carries the deadline — so the alarm and volume you picked in the app apply to the tab, not to
   the notification the extension fires once that tab is gone.

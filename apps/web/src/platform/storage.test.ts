@@ -96,6 +96,22 @@ describe('app storage on a shared origin', () => {
     expect(storageFailed()).toBe(false)
   })
 
+  it('says so when the saved state cannot be read, and leaves it alone', async () => {
+    await appStorage.getItem(NAME)
+    await appStorage.setItem(NAME, '{"state":{"sessions":[1]}}')
+    resetStorageForTests()
+    vi.spyOn(IDBObjectStore.prototype, 'get').mockImplementation(() => {
+      throw new DOMException('damaged', 'UnknownError')
+    })
+
+    await expect(appStorage.getItem(NAME)).rejects.toThrow('damaged')
+    expect(storageFailed()).toBe(true)
+    await appStorage.setItem(NAME, '{"state":{"sessions":[]}}')
+
+    vi.restoreAllMocks()
+    expect(await readIdb(NAME)).toBe('{"state":{"sessions":[1]}}')
+  })
+
   it('falls back to localStorage without IndexedDB, guarded the same way', async () => {
     // @ts-expect-error - a browser without IndexedDB
     delete globalThis.indexedDB
@@ -106,5 +122,68 @@ describe('app storage on a shared origin', () => {
 
     expect(() => appStorage.setItem(NAME, '{}')).not.toThrow()
     expect(storageFailed()).toBe(true)
+  })
+})
+
+describe('several tabs on the same state', () => {
+  /** The same module, loaded a second time: another tab on the same database. */
+  async function openTab(): Promise<typeof import('./storage')> {
+    vi.resetModules()
+    const tab = await import('./storage')
+    await tab.appStorage.getItem(NAME)
+    return tab
+  }
+
+  it('does not write an older copy over what another tab saved', async () => {
+    const first = await openTab()
+    await first.appStorage.setItem(NAME, '{"state":{"sessions":[1]}}')
+    const second = await openTab()
+    await second.appStorage.setItem(NAME, '{"state":{"sessions":[1,2]}}')
+
+    // The first tab never saw session 2: its snapshot would erase it.
+    await first.appStorage.setItem(NAME, '{"state":{"sessions":[1],"tasks":[]}}')
+    expect(await readIdb(NAME)).toBe('{"state":{"sessions":[1,2]}}')
+
+    // Once it has read the state again, it saves like any other.
+    expect(await first.appStorage.getItem(NAME)).toBe('{"state":{"sessions":[1,2]}}')
+    await first.appStorage.setItem(NAME, '{"state":{"sessions":[1,2,3]}}')
+    expect(await readIdb(NAME)).toBe('{"state":{"sessions":[1,2,3]}}')
+  })
+
+  it('tells the other tabs once a change is saved', async () => {
+    const first = await openTab()
+    const second = await openTab()
+    const changed = vi.fn<() => void>()
+    first.subscribeOutside(changed)
+
+    await second.appStorage.setItem(NAME, '{"state":{"tasks":[1]}}')
+    await vi.waitFor(() => expect(changed).toHaveBeenCalled())
+  })
+
+  it('does not let what a closed tab left undo what another tab saved since', async () => {
+    const closing = await openTab()
+    const other = await openTab()
+    // Both start from the same state; the tab being closed has not saved yet.
+    void closing.appStorage.setItem(NAME, '{"state":{"sessions":["closing"]}}')
+    window.dispatchEvent(new Event('pagehide'))
+    const left = Object.entries(localStorage)
+    await vi.waitFor(async () => expect(await readIdb(NAME)).toContain('closing'))
+    await other.appStorage.getItem(NAME)
+    await other.appStorage.setItem(NAME, '{"state":{"sessions":["closing","other"]}}')
+    // The closed tab never got to clear its copy.
+    for (const [key, value] of left) localStorage.setItem(key, value)
+
+    const next = await openTab()
+    const state = await next.appStorage.getItem(NAME)
+    expect(state).toBe('{"state":{"sessions":["closing","other"]}}')
+  })
+
+  it('does not bring back an old journal after another tab has saved since', async () => {
+    const tab = await openTab()
+    localStorage.setItem(`${NAME}:unsaved`, '{"state":{"sessions":["yesterday"]}}')
+    await tab.appStorage.setItem(NAME, '{"state":{"sessions":["yesterday","today"]}}')
+
+    const next = await openTab()
+    expect(await next.appStorage.getItem(NAME)).toBe('{"state":{"sessions":["yesterday","today"]}}')
   })
 })

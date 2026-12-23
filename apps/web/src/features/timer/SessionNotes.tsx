@@ -1,4 +1,4 @@
-import { useState } from 'react'
+import { useEffect, useRef, useState } from 'react'
 import { useApp } from '../../store/app'
 import { Button } from '../../ui/Button'
 
@@ -20,7 +20,7 @@ export function IntentionField() {
       onChange={(e) => setIntention(e.target.value === '' ? null : e.target.value)}
       placeholder="What is this session for? (optional)"
       aria-label="Session intention"
-      className="border-ink-800 bg-ink-900/60 placeholder:text-ink-600 focus:border-ink-600 h-10 w-full max-w-sm rounded-lg border px-3 text-center text-sm outline-none"
+      className="border-ink-800 bg-ink-900/60 placeholder:text-ink-600 focus:border-ink-600 h-10 w-full max-w-sm rounded-lg border px-3 text-center text-base outline-none"
     />
   )
 }
@@ -36,6 +36,7 @@ const RATINGS = [1, 2, 3, 4, 5] as const
 export function SessionLog() {
   const lastEnded = useApp((s) => s.lastEnded)
   const annotate = useApp((s) => s.annotateLast)
+  const annotateById = useApp((s) => s.annotate)
   const dismiss = useApp((s) => s.dismissEnded)
   const [note, setNote] = useState('')
 
@@ -51,13 +52,32 @@ export function SessionLog() {
     setNote('')
   }
 
+  // The panel goes away on its own when the break ends, or when you look at the
+  // stats: what was typed by then is saved, not thrown away with it.
+  const draft = useRef('')
+  useEffect(() => {
+    if (!id) return
+    return () => {
+      const text = draft.current.trim()
+      draft.current = ''
+      if (text !== '') annotateById(id, { note: text })
+    }
+  }, [id, annotateById])
+
   if (!record || record.mode !== 'focus' || record.outcome === 'skipped') return null
 
   return (
     <div className="border-ink-800 bg-ink-900/40 flex w-full max-w-md flex-col gap-3 rounded-xl border p-4">
       <div className="flex items-baseline justify-between gap-3">
         <span className="text-sm font-medium">How did that session go?</span>
-        <Button variant="ghost" size="sm" onClick={dismiss}>
+        <Button
+          variant="ghost"
+          size="sm"
+          onClick={() => {
+            draft.current = ''
+            dismiss()
+          }}
+        >
           Dismiss
         </Button>
       </div>
@@ -97,14 +117,18 @@ export function SessionLog() {
           event.preventDefault()
           annotate({ note: note.trim() === '' ? null : note.trim() })
           setNote('')
+          draft.current = ''
         }}
       >
         <input
           value={note}
-          onChange={(e) => setNote(e.target.value)}
+          onChange={(e) => {
+            setNote(e.target.value)
+            draft.current = e.target.value
+          }}
           placeholder={record.note ?? 'Anything worth remembering?'}
           aria-label="Session note"
-          className="border-ink-800 bg-ink-950 placeholder:text-ink-600 focus:border-ink-600 h-9 min-w-0 flex-1 rounded-lg border px-3 text-sm outline-none"
+          className="border-ink-800 bg-ink-950 placeholder:text-ink-600 focus:border-ink-600 h-9 min-w-0 flex-1 rounded-lg border px-3 text-base outline-none"
         />
         <Button type="submit" size="sm" disabled={note.trim() === ''}>
           Save
