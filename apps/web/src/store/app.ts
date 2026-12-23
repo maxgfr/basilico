@@ -30,7 +30,6 @@ import {
   parseTaskInput,
   planTask as planTaskCore,
   removeTask as removeTaskCore,
-  renameTask as renameTaskCore,
   reorderTasks,
   resume,
   reset as resetCore,
@@ -101,7 +100,6 @@ type AppState = {
 
   updateSettings: (patch: Partial<Settings>) => void
   addTask: (raw: string, estimatedPomodoros: number, now: number) => void
-  renameTask: (id: string, raw: string) => void
   planTask: (id: string, day: string | null) => void
   annotateLast: (patch: SessionAnnotation) => void
   annotate: (id: string, patch: SessionAnnotation) => void
@@ -321,8 +319,6 @@ export const useApp = create<AppState>()(
             activeTaskId: activeTaskId ?? task.id,
           })
         },
-
-        renameTask: (id, raw) => set({ tasks: renameTaskCore(get().tasks, id, raw) }),
 
         planTask: (id, day) => {
           let { tasks } = get()

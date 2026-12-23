@@ -360,12 +360,18 @@ function RowMenu({
  * that reads as safe under a thumb.
  */
 function TaskEditor({ task, onDone }: { task: Task; onDone: () => void }) {
-  const rename = useApp((s) => s.renameTask)
   const editTask = useApp((s) => s.editTask)
 
-  const [title, setTitle] = useState(task.tag ? `${task.title} #${task.tag}` : task.title)
-  const [notes, setNotes] = useState(task.notes ?? '')
-  const [estimate, setEstimate] = useState(String(task.estimatedPomodoros))
+  // What the fields showed when the form opened. The task itself can change
+  // under it, from another tab.
+  const [opened] = useState(() => ({
+    title: task.tag ? `${task.title} #${task.tag}` : task.title,
+    notes: task.notes ?? '',
+    estimate: String(task.estimatedPomodoros),
+  }))
+  const [title, setTitle] = useState(opened.title)
+  const [notes, setNotes] = useState(opened.notes)
+  const [estimate, setEstimate] = useState(opened.estimate)
 
   // Focus moved by hand rather than with `autoFocus`: the attribute is a
   // usability problem when a page loads with it, but here the field only appears
@@ -395,13 +401,17 @@ function TaskEditor({ task, onDone }: { task: Task; onDone: () => void }) {
   const submit = (event: FormEvent) => {
     event.preventDefault()
     if (title.trim() === '') return
-    rename(task.id, title)
-    editTask(task.id, {
-      notes: notes.trim() === '' ? null : notes.trim(),
-      estimatedPomodoros: parseEstimate(estimate),
-      // The field shows the tag, so a tag taken out of it is a tag removed.
-      tag: parseTaskInput(title).tag,
-    })
+    // Only what was changed here: the rest may be older than what another tab
+    // has saved since.
+    const patch: Partial<Task> = {}
+    const before = parseTaskInput(opened.title)
+    const after = parseTaskInput(title)
+    if (after.title !== before.title) patch.title = after.title
+    // The field shows the tag, so a tag taken out of it is a tag removed.
+    if (after.tag !== before.tag) patch.tag = after.tag
+    if (notes !== opened.notes) patch.notes = notes.trim() === '' ? null : notes.trim()
+    if (estimate !== opened.estimate) patch.estimatedPomodoros = parseEstimate(estimate)
+    editTask(task.id, patch)
     onDone()
   }
 

@@ -127,6 +127,24 @@ describe('tasks', () => {
     expect(task?.notes).toBe('The parser, not the printer')
   })
 
+  it('saves only what was changed, and keeps what another tab saved meanwhile', async () => {
+    const user = userEvent.setup()
+    useApp.setState({ tasks: [taskNamed('Shared', 0, { notes: 'Old notes', tag: 'old' })] })
+    render(<App />)
+    await user.click(screen.getByRole('button', { name: 'Actions for Shared' }))
+    await user.click(screen.getByRole('button', { name: 'Edit' }))
+
+    // The other tab saves while this form is open, and this one takes its state.
+    const theirs = taskNamed('Shared by both', 0, { id: 'Shared', notes: 'New notes', tag: 'new' })
+    act(() => useApp.setState({ tasks: [theirs] }))
+
+    const estimate = screen.getByRole('spinbutton', { name: /^Estimated pomodoros for/ })
+    await user.clear(estimate)
+    await user.type(estimate, '4')
+    await user.click(screen.getByRole('button', { name: 'Save' }))
+    expect(useApp.getState().tasks).toEqual([{ ...theirs, estimatedPomodoros: 4 }])
+  })
+
   it('shows the description on the row once it has one', async () => {
     const user = userEvent.setup()
     render(<App />)
