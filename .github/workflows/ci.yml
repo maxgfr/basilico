@@ -29,6 +29,14 @@ jobs:
       # directory and runs no build. A generated artefact in the repository
       # without a drift check eventually stops matching its source.
       - run: pnpm check:skill
+      # What deploy.yml publishes once every job here has passed.
+      - uses: actions/upload-artifact@v7
+        if: github.event_name == 'push'
+        with:
+          name: site
+          path: apps/web/dist
+          if-no-files-found: error
+          retention-days: 7
 
   # Separate job: a Playwright flake must not mask a type error.
   e2e:
