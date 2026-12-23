@@ -503,6 +503,38 @@ describe('a note still being typed', () => {
   })
 })
 
+describe('a saved history that cannot be read', () => {
+  afterEach(() => {
+    vi.restoreAllMocks()
+  })
+
+  it('is left alone, said out loud, and kept aside when starting over', async () => {
+    const user = userEvent.setup()
+    const damaged = '{"state":{"sessions":[{"id":"months of work"'
+    localStorage.setItem(STORAGE_KEY, damaged)
+    await useApp.persist.rehydrate()
+    render(<App />)
+    expect(screen.getByRole('alert')).toHaveTextContent('could not be read')
+
+    await user.type(screen.getByLabelText('Task title'), 'Written meanwhile')
+    await user.click(screen.getByRole('button', { name: 'Add' }))
+    expect(localStorage.getItem(STORAGE_KEY)).toBe(damaged)
+
+    const blobs: Blob[] = []
+    vi.spyOn(HTMLAnchorElement.prototype, 'click').mockImplementation(() => {})
+    // jsdom has neither of the two.
+    Object.assign(URL, {
+      createObjectURL: (blob: Blob) => `blob:${blobs.push(blob)}`,
+      revokeObjectURL: () => {},
+    })
+    await user.click(screen.getByRole('button', { name: 'Download it and start over' }))
+    await vi.waitFor(() => expect(blobs).toHaveLength(1))
+
+    expect(screen.queryByRole('alert')).toBeNull()
+    expect(Object.values({ ...localStorage })).toContain(damaged)
+  })
+})
+
 describe('keyboard', () => {
   it('presses the button the keyboard is on with Space', async () => {
     const user = userEvent.setup()

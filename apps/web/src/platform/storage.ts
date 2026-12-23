@@ -1,4 +1,5 @@
 import type { StateStorage } from 'zustand/middleware'
+import { addSnapshot, isReadable } from '../store/snapshot'
 
 /**
  * Where the app's state lives: IndexedDB, in a database named after the app.
@@ -9,8 +10,13 @@ import type { StateStorage } from 'zustand/middleware'
  * once another site has filled the quota, every write here would fail.
  *
  * The rules the store relies on:
- * - state written by an earlier version under the same name in localStorage is
- *   moved here once, then removed (the key is this app's own);
+ * - state found under the same name in localStorage is moved here, then removed
+ *   (the key is this app's own): an earlier version kept it there, and so does a
+ *   page that could not open IndexedDB. What is already here stays, and only what
+ *   it lacks is added;
+ * - a copy is removed only once the write that replaces it has landed;
+ * - a saved state that cannot be read is never written over: nothing is saved
+ *   until the person asks to start over, and `setAside` keeps it even then;
  * - nothing is written before the stored state has been read, so a default
  *   state rendered during the read can never overwrite real data;
  * - a read or a write that fails never throws into the UI: it raises
@@ -41,6 +47,25 @@ function setFailed(value: boolean): void {
   if (failed === value) return
   failed = value
   for (const listener of listeners) listener()
+}
+
+let unreadable = false
+
+function setUnreadable(value: boolean): void {
+  if (unreadable === value) return
+  unreadable = value
+  for (const listener of listeners) listener()
+}
+
+/** Whether there is a saved state this app cannot read. It is left alone, and nothing is saved. */
+export function storageUnreadable(): boolean {
+  return unreadable
+}
+
+/** Stops every write: what is saved makes no sense here, and it must not be replaced. */
+export function refuseSaved(): void {
+  ready = false
+  setUnreadable(true)
 }
 
 /** Whether the last write was refused: what is on screen will not survive a reload. */
@@ -180,8 +205,12 @@ function readJournal(name: string): string | null {
   return due === null || revision < Number(due) ? readLocal(journalKey(name)) : null
 }
 
+/** What this page last put in the journal. */
+let journaled: string | null = null
+
 function writeJournal(): void {
   if (!inFlight) return
+  journaled = inFlight.value
   try {
     localStorage.setItem(journalKey(inFlight.name), inFlight.value)
     localStorage.setItem(journalRevisionKey(inFlight.name), String(inFlight.revision))
@@ -199,6 +228,114 @@ function dropJournal(name: string): void {
   }
 }
 
+/** Drops the journal once `value` is saved, unless it holds a later change. */
+function settleJournal(name: string, value: string): void {
+  const due = readLocal(journalRevisionKey(name))
+  const older = due === null || Number(due) <= revision
+  if (older || readLocal(journalKey(name)) === value) dropJournal(name)
+}
+
+/**
+ * The save that was to become `refused` gave way to another tab's. A later one
+ * this page left in the journal is built on it: it must not count as newer than
+ * what that tab saved.
+ */
+function demoteJournal(name: string, refused: number): void {
+  const due = Number(readLocal(journalRevisionKey(name)))
+  if (due <= refused || readLocal(journalKey(name)) !== journaled) return
+  try {
+    localStorage.setItem(journalRevisionKey(name), String(refused))
+  } catch {
+    /* nothing we can do */
+  }
+}
+
+const asideKey = (key: string) => `${key}:unreadable:${Date.now()}`
+
+/** Renames a localStorage entry. The copy comes first: without room for it, nothing moves. */
+function setLocalAside(key: string, text: string): void {
+  localStorage.setItem(asideKey(key), text)
+  localStorage.removeItem(key)
+}
+
+/** What a page closed mid-write left, if it can still be used. */
+function usableJournal(name: string): string | null {
+  const journal = readJournal(name)
+  if (journal === null || isReadable(journal)) return journal
+  try {
+    setLocalAside(journalKey(name), journal)
+  } catch {
+    /* it stays where it is until a later save takes its place */
+  }
+  return null
+}
+
+/** Another tab may save between a read and the write that follows: how often to start again. */
+const ATTEMPTS = 5
+
+/** Reads the saved state and, on the first read, puts back what was left in localStorage. */
+async function load(name: string): Promise<string | null> {
+  let stored: string | null = null
+  for (let i = 0; i < ATTEMPTS; i++) {
+    stored = await read(name)
+    if (stored !== null && !isReadable(stored)) return refuse()
+    if (ready) return stored
+
+    // The last change of a page closed mid-write is newer than anything here.
+    const journal = usableJournal(name)
+    const base = journal ?? stored
+    const found = readLocal(name)
+    // Damaged, and all there is. Next to a good state it is just left alone.
+    if (found !== null && !isReadable(found) && base === null) return refuse()
+    const copy = found !== null && isReadable(found) ? found : null
+    if (journal === null && copy === null) {
+      if (readJournal(name) === null) dropJournal(name)
+      return stored
+    }
+
+    const whole = copy === null ? base : base === null ? copy : addSnapshot(base, copy)
+    if (whole === null || !(await write(name, whole))) continue
+    settleJournal(name, journal ?? whole)
+    try {
+      // Unless a page without IndexedDB has saved there since.
+      if (copy !== null && readLocal(name) === copy) localStorage.removeItem(name)
+    } catch {
+      /* moved anyway; adding it again changes nothing */
+    }
+    return whole
+  }
+  // Still being saved elsewhere: what is left in localStorage waits for the next load.
+  return stored
+}
+
+function refuse(): never {
+  refuseSaved()
+  throw new Error('The saved state cannot be read')
+}
+
+/**
+ * Puts the state that cannot be read under a name of its own, so that the app
+ * can start over, and returns it. The next read finds nothing saved.
+ */
+export async function setAside(name: string): Promise<string | null> {
+  let value: unknown
+  if (mode === 'idb') {
+    await run('readwrite', (store) => {
+      const state = store.get(name)
+      state.addEventListener('success', () => {
+        value = state.result
+        if (typeof value !== 'string') return
+        store.put(value, asideKey(name))
+        store.delete(name)
+      })
+    })
+  }
+  if (typeof value === 'string') return value
+  const text = readLocal(name)
+  if (text !== null) setLocalAside(name, text)
+  return text
+}
+
 if (typeof window !== 'undefined') {
   window.addEventListener('pagehide', writeJournal)
   document.addEventListener('visibilitychange', () => {
@@ -212,34 +349,24 @@ if (typeof window !== 'undefined') {
 export const appStorage: StateStorage = {
   async getItem(name) {
     if ((await pickMode()) === 'local') {
+      const text = readLocal(name)
+      if (text !== null && !isReadable(text)) return refuse()
       ready = true
-      return readLocal(name)
+      setUnreadable(false)
+      return text
     }
     try {
       // Read again after another tab saved: let this page's own writes settle.
       await queue
-      const stored = await read(name)
-      // The last change of a page closed mid-write is newer than anything here.
-      const journal = ready ? null : readJournal(name)
-      const newer = journal ?? (stored === null ? readLocal(name) : null)
-      if (newer !== null) {
-        await write(name, newer)
-        try {
-          localStorage.removeItem(name)
-        } catch {
-          /* moved anyway; the old copy is ignored from now on */
-        }
-      }
-      if (!ready) {
-        dropJournal(name)
-        setFailed(false)
-      }
+      const state = await load(name)
+      if (!ready) setFailed(false)
       ready = true
-      return newer ?? stored
+      setUnreadable(false)
+      return state
     } catch (error) {
       // The store stays on what it has in memory and writes nothing, rather
       // than replacing data it could not see. That must not be silent.
-      setFailed(true)
+      if (!unreadable) setFailed(true)
       throw error
     }
   },
@@ -264,8 +391,8 @@ export const appStorage: StateStorage = {
       .then(() => write(name, value))
       .then(
         (written) => {
-          // Whichever tab left a journal, this save is newer than it.
-          if (written) dropJournal(name)
+          if (written) settleJournal(name, value)
+          else demoteJournal(name, snapshot.revision)
           if (inFlight === snapshot) inFlight = null
           setFailed(false)
           if (!written) notifyOutside()
@@ -301,8 +428,10 @@ export function resetStorageForTests(): void {
   connection = null
   ready = false
   failed = false
+  unreadable = false
   queue = Promise.resolve()
   inFlight = null
+  journaled = null
   revision = 0
   saved = null
 }

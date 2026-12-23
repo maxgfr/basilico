@@ -3,16 +3,7 @@ import { dayKey, parseBackup, toCsv, toOpenPomodoro } from '@basilico/core'
 import { useApp } from '../../store/app'
 import { Button } from '../../ui/Button'
 import { Row, Section } from '../../ui/Form'
-
-function download(filename: string, content: string, type: string) {
-  const url = URL.createObjectURL(new Blob([content], { type }))
-  const link = document.createElement('a')
-  link.href = url
-  link.download = filename
-  link.click()
-  // Later, not now: Safari has not started reading it yet.
-  setTimeout(() => URL.revokeObjectURL(url), 10_000)
-}
+import { download } from '../../lib/download'
 
 const stamp = () => dayKey(Date.now())
 

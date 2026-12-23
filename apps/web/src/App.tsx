@@ -1,4 +1,5 @@
 import { useSyncExternalStore } from 'react'
+import { dayKey } from '@basilico/core'
 import { ROUTES, useRoute, type RouteName } from './lib/router'
 import { TimerScreen } from './features/timer/TimerScreen'
 import { TaskList } from './features/tasks/TaskList'
@@ -11,7 +12,10 @@ import { useAlerts } from './platform/alerts'
 import { useTheme } from './platform/theme'
 import { useExtensionBridge } from './platform/extension'
 import { ThemeToggle } from './ui/ThemeToggle'
-import { storageFailed, subscribeStorage } from './platform/storage'
+import { storageFailed, storageUnreadable, subscribeStorage } from './platform/storage'
+import { startOver } from './store/app'
+import { download } from './lib/download'
+import { Button } from './ui/Button'
 
 export function App() {
   const route = useRoute()
@@ -53,6 +57,8 @@ export function App() {
  */
 function StorageWarning() {
   const failed = useSyncExternalStore(subscribeStorage, storageFailed)
+  const unreadable = useSyncExternalStore(subscribeStorage, storageUnreadable)
+  if (unreadable) return <UnreadableWarning />
   if (!failed) return null
   return (
     <p role="alert" className="border-danger text-danger mb-4 rounded-lg border px-4 py-3 text-sm">
@@ -62,6 +68,33 @@ function StorageWarning() {
       </a>{' '}
       to keep them.
     </p>
+  )
+}
+
+async function saveAndStartOver(): Promise<void> {
+  const text = await startOver()
+  if (text === null) return
+  download(`basilico-unreadable-${dayKey(Date.now())}.json`, text, 'application/json')
+}
+
+/**
+ * There is a saved history and this page cannot read it. Saving would replace
+ * it, so nothing is saved until the person has it in a file and says so.
+ */
+function UnreadableWarning() {
+  return (
+    <div
+      role="alert"
+      className="border-danger text-danger mb-4 rounded-lg border px-4 py-3 text-sm"
+    >
+      <p>
+        The history saved in this browser could not be read. It has been left as it is, and nothing
+        you do now is saved. If reloading the page does not help, download it and start over.
+      </p>
+      <Button variant="danger" className="mt-3" onClick={() => void saveAndStartOver()}>
+        Download it and start over
+      </Button>
+    </div>
   )
 }
 

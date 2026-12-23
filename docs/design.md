@@ -73,7 +73,12 @@ split between all of them. A session log that only grows has no business there â
 fills the quota, every save fails. The whole state is one JSON snapshot in an IndexedDB database
 named `basilico-store`, behind a single storage module (`apps/web/src/platform/storage.ts`) that:
 
-- moves a state written to localStorage by an earlier version into IndexedDB once, then removes it;
+- moves a state found in localStorage into IndexedDB, then removes it. An earlier version kept it
+  there, and so does a page whose IndexedDB would not open. When there is a state on both sides, the
+  one in IndexedDB stays and gains the sessions and tasks it lacks. The copy is removed only once the
+  write that replaces it has landed;
+- never writes over a saved state it cannot read (damaged, or from a newer version): a banner says
+  so, nothing is saved, and "Download it and start over" moves it to a key of its own;
 - writes nothing until the saved state has been read, so the defaults rendered meanwhile can never
   replace real data (the page itself waits for that read before it renders);
 - never lets a refused write throw: it raises a banner saying the latest changes will not survive a

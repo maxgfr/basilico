@@ -1,6 +1,7 @@
 import { create } from 'zustand'
 import { createJSONStorage, persist } from 'zustand/middleware'
-import { appStorage, subscribeOutside } from '../platform/storage'
+import { appStorage, refuseSaved, setAside, subscribeOutside } from '../platform/storage'
+import { SNAPSHOT_VERSION } from './snapshot'
 import {
   addInterruption,
   advance,
@@ -120,7 +121,7 @@ type AppState = {
  * and comes back later would never see the very information the catch-up exists
  * for.
  */
-const savedState = (state: AppState) => ({
+const savedState = (state: AppState): SavedState => ({
   settings: state.settings,
   timer: state.timer,
   sessions: state.sessions,
@@ -133,7 +134,7 @@ const savedState = (state: AppState) => ({
   resetsToday: state.resetsToday,
 })
 
-type SavedState = Pick<
+export type SavedState = Pick<
   AppState,
   | 'settings'
   | 'timer'
@@ -150,6 +151,16 @@ const uid = () =>
   typeof crypto !== 'undefined' && 'randomUUID' in crypto
     ? crypto.randomUUID()
     : `${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 10)}`
+
+/** A saved state that parses but makes no sense must not be replaced by the next change. */
+function refusing<T>(build: () => T): T {
+  try {
+    return build()
+  } catch (error) {
+    refuseSaved()
+    throw error
+  }
+}
 
 export const useApp = create<AppState>()(
   persist(
@@ -403,33 +414,34 @@ export const useApp = create<AppState>()(
     },
     {
       name: STORAGE_KEY,
-      version: 1,
+      version: SNAPSHOT_VERSION,
       storage: createJSONStorage(() => appStorage),
       partialize: savedState,
-      merge: (persisted, current) => {
-        const saved = (persisted ?? {}) as Partial<AppState>
-        const settings = parseSettings(saved.settings)
-        return {
-          ...current,
-          ...saved,
-          settings,
-          timer: saved.timer ?? createTimerState(settings),
-          sessions: saved.sessions ?? [],
-          // Normalised then rolled forward on load: a task planned for a past day
-          // is a leftover, and left dated it would silently drop out of today.
-          tasks: carryOver((saved.tasks ?? []).map(normalizeTask), dayKey(Date.now())),
-          // Written by a version that did not have them, or by a corrupted
-          // save: the defaults are the honest answer, not a crash.
-          runStartedAt: saved.runStartedAt ?? null,
-          resetsInRun: saved.resetsInRun ?? 0,
-          resetsToday:
-            typeof saved.resetsToday?.day === 'string' &&
-            typeof saved.resetsToday.count === 'number'
-              ? saved.resetsToday
-              : { day: '', count: 0 },
-          pending: [],
-        }
-      },
+      merge: (persisted, current) =>
+        refusing(() => {
+          const saved = (persisted ?? {}) as Partial<SavedState>
+          const settings = parseSettings(saved.settings)
+          return {
+            ...current,
+            ...saved,
+            settings,
+            timer: saved.timer ?? createTimerState(settings),
+            sessions: saved.sessions ?? [],
+            // Normalised then rolled forward on load: a task planned for a past day
+            // is a leftover, and left dated it would silently drop out of today.
+            tasks: carryOver((saved.tasks ?? []).map(normalizeTask), dayKey(Date.now())),
+            // Written by a version that did not have them, or by a corrupted
+            // save: the defaults are the honest answer, not a crash.
+            runStartedAt: saved.runStartedAt ?? null,
+            resetsInRun: saved.resetsInRun ?? 0,
+            resetsToday:
+              typeof saved.resetsToday?.day === 'string' &&
+              typeof saved.resetsToday.count === 'number'
+                ? saved.resetsToday
+                : { day: '', count: 0 },
+            pending: [],
+          }
+        }),
       // Called on failure too (without a state): the interface must still
       // appear, on the defaults, and storage writes stay off until a read works.
       onRehydrateStorage: () => (state) => {
@@ -439,6 +451,17 @@ export const useApp = create<AppState>()(
     },
   ),
 )
+
+/**
+ * The way out when the saved state cannot be read. It moves aside, under a name
+ * nothing writes to, and the app saves again from what is on screen. Returns
+ * what was moved, for the person to keep.
+ */
+export async function startOver(): Promise<string | null> {
+  const text = await setAside(STORAGE_KEY)
+  await useApp.persist.rehydrate()
+  return text
+}
 
 // Another tab saved: take its state before touching anything, or the next click
 // here would write this tab's older copy over it.

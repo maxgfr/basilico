@@ -1,7 +1,14 @@
 import 'fake-indexeddb/auto'
-import { IDBFactory, IDBObjectStore } from 'fake-indexeddb'
+import { IDBDatabase as FakeDatabase, IDBFactory, IDBObjectStore } from 'fake-indexeddb'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
-import { appStorage, DB_NAME, resetStorageForTests, storageFailed } from './storage'
+import {
+  appStorage,
+  DB_NAME,
+  resetStorageForTests,
+  setAside,
+  storageFailed,
+  storageUnreadable,
+} from './storage'
 
 const NAME = 'basilico:v1:app'
 
@@ -19,6 +26,26 @@ async function readIdb(name: string): Promise<unknown> {
     }
     request.onerror = () => reject(request.error)
   })
+}
+
+const saved = (state: Record<string, unknown>) => JSON.stringify({ state, version: 1 })
+
+const idsIn = (text: string | null, list: 'sessions' | 'tasks'): string[] => {
+  const { state } = JSON.parse(text ?? '') as { state: Record<string, { id: string }[]> }
+  return (state[list] ?? []).map(({ id }) => id)
+}
+
+/** A page load during which IndexedDB cannot be opened. */
+async function loadWithoutIdb(): Promise<string | null> {
+  resetStorageForTests()
+  const open = vi.spyOn(IDBFactory.prototype, 'open').mockImplementation(() => {
+    throw new DOMException('try again later', 'UnknownError')
+  })
+  try {
+    return await appStorage.getItem(NAME)
+  } finally {
+    open.mockRestore()
+  }
 }
 
 beforeEach(() => {
@@ -73,6 +100,20 @@ describe('app storage on a shared origin', () => {
     expect(localStorage.getItem(`${NAME}:unsaved`)).toBeNull()
   })
 
+  it('keeps the journal of the last change when an earlier one lands', async () => {
+    await appStorage.getItem(NAME)
+    const first = appStorage.setItem(NAME, saved({ sessions: [{ id: 'a' }] }))
+    const second = appStorage.setItem(NAME, saved({ sessions: [{ id: 'a' }, { id: 'b' }] }))
+    window.dispatchEvent(new Event('pagehide'))
+
+    // The page can be gone here: only the journal knows about session b.
+    await first
+    expect(idsIn(localStorage.getItem(`${NAME}:unsaved`), 'sessions')).toEqual(['a', 'b'])
+
+    await second
+    expect(localStorage.getItem(`${NAME}:unsaved`)).toBeNull()
+  })
+
   it('drops the journal once the write it covered has landed', async () => {
     await appStorage.getItem(NAME)
     const write = appStorage.setItem(NAME, '{"state":{}}')
@@ -110,6 +151,99 @@ describe('app storage on a shared origin', () => {
 
     vi.restoreAllMocks()
     expect(await readIdb(NAME)).toBe('{"state":{"sessions":[1]}}')
+  })
+
+  it.each([
+    ['cut short', '{"state":{"sessions":[{"id":"a"'],
+    ['not a state', '[]'],
+    ['without a readable log', saved({ sessions: 'lost' })],
+    ['from a newer version', '{"state":{"sessions":[]},"version":2}'],
+  ])('never writes over a saved state it cannot read: %s', async (_, damaged) => {
+    await appStorage.getItem(NAME)
+    await appStorage.setItem(NAME, damaged)
+
+    resetStorageForTests()
+    await expect(appStorage.getItem(NAME)).rejects.toThrow('cannot be read')
+    expect(storageUnreadable()).toBe(true)
+    await appStorage.setItem(NAME, saved({ sessions: [] }))
+    expect(await readIdb(NAME)).toBe(damaged)
+
+    // The same where localStorage is all there is.
+    localStorage.setItem(NAME, damaged)
+    await expect(loadWithoutIdb()).rejects.toThrow('cannot be read')
+    await appStorage.setItem(NAME, saved({ sessions: [] }))
+    expect(localStorage.getItem(NAME)).toBe(damaged)
+  })
+
+  it('keeps an unreadable state under a name of its own when the person starts over', async () => {
+    vi.spyOn(Date, 'now').mockReturnValue(42)
+    await appStorage.getItem(NAME)
+    await appStorage.setItem(NAME, '{"state":')
+    resetStorageForTests()
+    await expect(appStorage.getItem(NAME)).rejects.toThrow('cannot be read')
+
+    expect(await setAside(NAME)).toBe('{"state":')
+    expect(await readIdb(`${NAME}:unreadable:42`)).toBe('{"state":')
+    expect(await appStorage.getItem(NAME)).toBeNull()
+    expect(storageUnreadable()).toBe(false)
+    await appStorage.setItem(NAME, saved({ sessions: [] }))
+    expect(await readIdb(NAME)).toBe(saved({ sessions: [] }))
+  })
+
+  it('does not let a damaged journal replace a good state', async () => {
+    vi.spyOn(Date, 'now').mockReturnValue(42)
+    await appStorage.getItem(NAME)
+    await appStorage.setItem(NAME, saved({ sessions: [{ id: 'a' }] }))
+    localStorage.setItem(`${NAME}:unsaved`, '{"state":{"sess')
+
+    resetStorageForTests()
+    expect(idsIn(await appStorage.getItem(NAME), 'sessions')).toEqual(['a'])
+    expect(await readIdb(NAME)).toBe(saved({ sessions: [{ id: 'a' }] }))
+    expect(localStorage.getItem(`${NAME}:unsaved:unreadable:42`)).toBe('{"state":{"sess')
+  })
+
+  it('brings back what was done while IndexedDB would not open', async () => {
+    await appStorage.getItem(NAME)
+    await appStorage.setItem(
+      NAME,
+      saved({ sessions: [{ id: 'a' }], tasks: [{ id: 't', order: 4 }] }),
+    )
+
+    expect(await loadWithoutIdb()).toBeNull()
+    await appStorage.setItem(
+      NAME,
+      saved({ sessions: [{ id: 'b' }], tasks: [{ id: 'u', order: 0 }] }),
+    )
+
+    resetStorageForTests()
+    const state = await appStorage.getItem(NAME)
+    expect(idsIn(state, 'sessions')).toEqual(['a', 'b'])
+    expect(idsIn(state, 'tasks')).toEqual(['t', 'u'])
+    expect(await readIdb(NAME)).toBe(state)
+    expect(localStorage.getItem(NAME)).toBeNull()
+  })
+
+  it('removes the copy in localStorage only once its own write has landed', async () => {
+    localStorage.setItem(NAME, saved({ sessions: [{ id: 'old' }] }))
+    // Another tab saves between this page's read and its write, which is refused.
+    const begin = FakeDatabase.prototype.transaction
+    let other = false
+    vi.spyOn(FakeDatabase.prototype, 'transaction').mockImplementation(function (
+      this: IDBDatabase,
+      ...args
+    ) {
+      if (args[1] === 'readwrite' && !other) {
+        other = true
+        const store = begin.call(this, 'kv', 'readwrite').objectStore('kv')
+        store.put(saved({ sessions: [{ id: 'new' }] }), NAME)
+        store.put(1, `${NAME}:revision`)
+      }
+      return begin.apply(this, args)
+    })
+
+    expect(idsIn(await appStorage.getItem(NAME), 'sessions')).toEqual(['new', 'old'])
+    expect(idsIn((await readIdb(NAME)) as string, 'sessions')).toEqual(['new', 'old'])
+    expect(localStorage.getItem(NAME)).toBeNull()
   })
 
   it('falls back to localStorage without IndexedDB, guarded the same way', async () => {
@@ -176,6 +310,20 @@ describe('several tabs on the same state', () => {
     const next = await openTab()
     const state = await next.appStorage.getItem(NAME)
     expect(state).toBe('{"state":{"sessions":["closing","other"]}}')
+  })
+
+  it('does not let two changes left by a closed tab undo what another tab saved before them', async () => {
+    const closing = await openTab()
+    const other = await openTab()
+    await other.appStorage.setItem(NAME, '{"state":{"sessions":["other"]}}')
+    // Both are refused: this tab had not seen that save.
+    const first = closing.appStorage.setItem(NAME, '{"state":{"sessions":["a"]}}')
+    const second = closing.appStorage.setItem(NAME, '{"state":{"sessions":["a","b"]}}')
+    window.dispatchEvent(new Event('pagehide'))
+    await Promise.all([first, second])
+
+    const next = await openTab()
+    expect(await next.appStorage.getItem(NAME)).toBe('{"state":{"sessions":["other"]}}')
   })
 
   it('does not bring back an old journal after another tab has saved since', async () => {
