@@ -254,6 +254,23 @@ describe('tasks', () => {
     expect(cli.state().tasks.map((t) => t.completedPomodoros)).toEqual([1, 1])
   })
 
+  it('restores an archived task by its title', () => {
+    const cli = harness()
+    cli.run('tasks', 'add', 'Write the core')
+    cli.run('tasks', 'archive', 'core')
+    // The same words for a task still open: the archived one is the one to restore.
+    cli.run('tasks', 'add', 'Review the core')
+
+    // Days later: planned for a day gone by, it comes back on today's plan.
+    cli.at(T0 + 3 * 24 * 60 * MIN)
+    const out = cli.json('tasks', 'restore', 'core')
+    expect(out.archived).toEqual([])
+    expect(out.today).toMatchObject([{ title: 'Write the core' }, { title: 'Review the core' }])
+    // Again changes nothing, and is no error.
+    expect(cli.run('tasks', 'restore', 'write').code).toBe(0)
+    expect(cli.run('tasks', 'restore', 'nothing').code).toBe(1)
+  })
+
   it('picks the tag out of the title', () => {
     const cli = harness()
     cli.run('tasks', 'add', 'Write', 'the', 'core', '#basilico')

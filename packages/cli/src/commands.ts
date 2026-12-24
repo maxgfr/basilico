@@ -5,6 +5,7 @@ import {
   appendSession,
   archivedTasks,
   backlog,
+  carryOver,
   createBackup,
   createTask,
   createTimerState,
@@ -392,12 +393,16 @@ function rowOf(task: Task, activeTaskId: string | null): TaskRow {
 type Found = { ok: true; task: Task } | { ok: false; error: string }
 
 /** Resolves `--task`: an exact id, or a case-insensitive piece of a title. */
-function findTask(tasks: readonly Task[], query: string): Found {
+function findTask(tasks: readonly Task[], query: string, restoring = false): Found {
   const byId = tasks.find((t) => t.id === query)
   if (byId) return { ok: true, task: byId }
 
   const needle = query.toLowerCase()
-  const matches = visibleTasks(tasks).filter((t) => t.title.toLowerCase().includes(needle))
+  const named = tasks.filter((t) => t.title.toLowerCase().includes(needle))
+  // What is restored is a closed task, the archive included. Anything else is
+  // done to one still in the lists.
+  const closed = restoring ? named.filter((t) => t.status !== 'active') : []
+  const matches = closed.length > 0 ? closed : visibleTasks(named)
   if (matches.length === 1 && matches[0]) return { ok: true, task: matches[0] }
   if (matches.length === 0) return { ok: false, error: `No task matches "${query}".` }
   return {
@@ -447,10 +452,14 @@ export function taskStatus(
   query: string,
   status: Task['status'],
 ): Result {
-  const found = findTask(data.tasks, query)
+  const found = findTask(data.tasks, query, status === 'active')
   if (!found.ok) return fail(found.error)
 
-  const tasks = setTaskStatus(data.tasks, found.task.id, status, deps.now)
+  // Rolled forward: a restored task still planned for a past day is in no list.
+  const tasks = carryOver(
+    setTaskStatus(data.tasks, found.task.id, status, deps.now),
+    dayKey(deps.now),
+  )
   const activeTaskId =
     status === 'active' || data.activeTaskId !== found.task.id ? data.activeTaskId : null
   return listTasks({ ...data, tasks, activeTaskId }, deps)
