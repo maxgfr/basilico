@@ -160,7 +160,7 @@ function dispatch(command: string, data: AppData, deps: Deps, flags: Flags, io: 
       return noteCmd(
         data,
         deps,
-        flags.rest[1] ?? null,
+        flags.rest.length > 1 ? flags.rest.slice(1).join(' ') : null,
         flags.opts.has('rating') ? num('rating', 0) : null,
       )
     case 'tasks':
@@ -185,7 +185,8 @@ function dispatch(command: string, data: AppData, deps: Deps, flags: Flags, io: 
 
 function tasks(data: AppData, deps: Deps, flags: Flags, arg: (i: number) => string): Result {
   const sub = arg(1)
-  const query = arg(2)
+  // Every word, quoted or not: the first one alone can be the title of another task.
+  const query = flags.rest.slice(2).join(' ')
   const needQuery = (): Result | null =>
     query === '' ? { ok: false, error: `Which task? \`basilico tasks ${sub} <title>\`.` } : null
 
@@ -194,9 +195,8 @@ function tasks(data: AppData, deps: Deps, flags: Flags, arg: (i: number) => stri
     case 'list':
       return listTasks(data, deps)
     case 'add': {
-      const raw = flags.rest.slice(2).join(' ')
       const est = flags.opts.has('est') ? Number(flags.opts.get('est')) : 1
-      return addTask(data, deps, raw, Number.isFinite(est) ? est : 1)
+      return addTask(data, deps, query, Number.isFinite(est) ? est : 1)
     }
     case 'start':
       return needQuery() ?? activateTask(data, deps, query)

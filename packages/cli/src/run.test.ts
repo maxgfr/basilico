@@ -211,6 +211,24 @@ describe('tasks', () => {
     expect(cli.state().tasks[0]?.completedPomodoros).toBe(1)
   })
 
+  it('reads every word of a note or a title, quoted or not', () => {
+    const cli = harness()
+    cli.run('tasks', 'add', 'Write the core')
+    cli.run('tasks', 'add', 'Send the report')
+
+    // Only the first word was read: this ticked off the other task.
+    expect(cli.run('tasks', 'done', 'write', 'the', 'report').code).toBe(1)
+    expect(cli.state().tasks.map((t) => t.status)).toEqual(['active', 'active'])
+    expect(cli.run('tasks', 'done', 'send', 'the', 'report').code).toBe(0)
+    expect(cli.state().tasks.map((t) => t.status)).toEqual(['active', 'done'])
+
+    cli.run('start')
+    cli.at(T0 + 20 * MIN)
+    cli.run('done')
+    cli.run('note', 'went', 'well', '--rating', '4')
+    expect(cli.state().sessions[0]).toMatchObject({ note: 'went well', rating: 4 })
+  })
+
   it('refuses to guess between two tasks', () => {
     const cli = harness()
     cli.run('tasks', 'add', 'Write the core')
