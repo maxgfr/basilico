@@ -324,6 +324,27 @@ describe('the bridge to the web app', () => {
     expect(cli.state().tasks).toHaveLength(1)
   })
 
+  it.each(['--dry-run', '--task', '-n'])(
+    'imports nothing with an option it does not know: %s',
+    (option) => {
+      const cli = harness()
+      cli.files.set('/tmp/empty.json', cli.run('export').stdout)
+      cli.run('start')
+      cli.at(T0 + 20 * MIN)
+      cli.run('done')
+
+      const written = cli.writes()
+      const out = cli.run('import', '/tmp/empty.json', option)
+      expect(out.code).toBe(1)
+      expect(out.stderr).toContain(`"${option}"`)
+      expect(cli.writes()).toBe(written)
+      expect(cli.state().sessions).toHaveLength(1)
+
+      expect(cli.run('import', '/tmp/empty.json', '--json').code).toBe(0)
+      expect(cli.state().sessions).toHaveLength(0)
+    },
+  )
+
   it('explains a file it cannot read instead of wiping the log', () => {
     const cli = harness()
     cli.run('start')

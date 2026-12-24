@@ -174,6 +174,14 @@ function dispatch(command: string, data: AppData, deps: Deps, flags: Flags, io: 
     case 'export':
       return exportCmd(data, deps)
     case 'import': {
+      // Everything is replaced: an option ignored here, such as `--dry-run`, would
+      // cost the whole history. `--json` and `--help` were read before.
+      const unknown =
+        [...flags.opts.keys()].filter((name) => name !== '').map((name) => `--${name}`)[0] ??
+        flags.rest.slice(2).find((word) => word.startsWith('-'))
+      if (unknown !== undefined) {
+        return { ok: false, error: `Unknown option "${unknown}" for import. Nothing was imported.` }
+      }
       const path = arg(1)
       if (path === '') return { ok: false, error: 'Which file? `basilico import <file>`.' }
       try {
