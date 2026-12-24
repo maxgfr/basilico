@@ -8,7 +8,7 @@
 A focus timer built on the Pomodoro Technique®, with tasks, alerts and stats that are actually worth
 reading. Everything stays on your machine: no account, no server, no tracking, no ads.
 
-![basilico's main screen: progress ring, task list and interruption counter](docs/images/timer.png)
+[![Demo: a task is added, a 25-minute focus session runs to zero and is credited to it, then the stats show the year, the best hours and how accurate the estimates were](docs/demo.webp)](https://basilico.maxgfr.fr/)
 
 ## Why another timer
 
@@ -30,7 +30,7 @@ the reports, and being able to get your data back out. That's where basilico put
 
 ![The stats page: fourteen days, year heatmap, productive hours, interruptions and estimate accuracy](docs/images/stats.png)
 
-<sub>Screenshots use generated demo data, not real sessions.</sub>
+<sub>The demo and the screenshot use generated demo data, not real sessions.</sub>
 
 ## What you should know before relying on it
 
