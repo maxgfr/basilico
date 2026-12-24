@@ -3,6 +3,7 @@ import { dirname, join } from 'node:path'
 import { homedir } from 'node:os'
 import { randomUUID } from 'node:crypto'
 import { readStateFile } from './file'
+import { withLock } from './lock'
 import { run, type Io } from './run'
 import type { AppData } from './state'
 
@@ -39,7 +40,7 @@ export function main(argv: readonly string[]): number {
     readFile: (p: string) => readFileSync(p, 'utf8'),
   }
 
-  const outcome = run(argv, io)
+  const outcome = withLock(path, () => run(argv, io))
   if (outcome.stdout !== '') process.stdout.write(`${outcome.stdout}\n`)
   if (outcome.stderr !== '') process.stderr.write(`${outcome.stderr}\n`)
   return outcome.code
