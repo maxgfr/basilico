@@ -31,6 +31,7 @@ import {
   summarize,
   visibleTasks,
   type Mode,
+  type SessionAnnotation,
   type SessionRecord,
   type Summary,
   type Task,
@@ -348,13 +349,21 @@ export function interruptCmd(data: AppData, deps: Deps, kind: string): Result {
   )
 }
 
-export function noteCmd(data: AppData, deps: Deps, text: string, rating: number | null): Result {
+/** `null` for what was not given: it stays as it is. An empty text removes the note. */
+export function noteCmd(
+  data: AppData,
+  deps: Deps,
+  text: string | null,
+  rating: number | null,
+): Result {
   if (!data.lastEnded) return fail('No session has ended yet.')
   if (rating !== null && (rating < 1 || rating > 5 || !Number.isInteger(rating))) {
     return fail('A rating is a whole number from 1 to 5.')
   }
 
-  const patch = { note: text || null, rating: (rating as SessionRecord['rating']) ?? null }
+  const patch: SessionAnnotation = {}
+  if (text !== null) patch.note = text || null
+  if (rating !== null) patch.rating = rating as SessionRecord['rating']
   const next: AppData = {
     ...data,
     sessions: annotateSession(data.sessions, data.lastEnded.record.id, patch),

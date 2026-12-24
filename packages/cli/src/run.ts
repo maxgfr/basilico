@@ -157,7 +157,12 @@ function dispatch(command: string, data: AppData, deps: Deps, flags: Flags, io: 
     case 'interrupt':
       return interruptCmd(data, deps, arg(1))
     case 'note':
-      return noteCmd(data, deps, arg(1), flags.opts.has('rating') ? num('rating', 0) : null)
+      return noteCmd(
+        data,
+        deps,
+        flags.rest[1] ?? null,
+        flags.opts.has('rating') ? num('rating', 0) : null,
+      )
     case 'tasks':
       return tasks(data, deps, flags, arg)
     case 'stats':

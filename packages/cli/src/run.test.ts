@@ -180,6 +180,24 @@ describe('the run, as opposed to the day', () => {
   })
 })
 
+describe('annotating a session', () => {
+  it('changes only what is given: a new note keeps the rating, a rating keeps the note', () => {
+    const cli = harness()
+    cli.run('start')
+    cli.at(T0 + 20 * MIN)
+    cli.run('done')
+
+    cli.run('note', 'Original', '--rating', '5')
+    cli.run('note', 'Edited')
+    expect(cli.state().sessions[0]).toMatchObject({ note: 'Edited', rating: 5 })
+    cli.run('note', '--rating', '4')
+    expect(cli.state().sessions[0]).toMatchObject({ note: 'Edited', rating: 4 })
+    // An empty note is still the way to remove it.
+    cli.run('note', '')
+    expect(cli.state().sessions[0]).toMatchObject({ note: null, rating: 4 })
+  })
+})
+
 describe('tasks', () => {
   it('adds a task, attributes the session to it and credits it', () => {
     const cli = harness()
