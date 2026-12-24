@@ -128,6 +128,17 @@ describe('reconciling with the clock', () => {
     expect(cli.state().timer.status).toBe('running')
   })
 
+  it('says how long ago the phase ended, not how late it was noticed', () => {
+    const settings = { ...defaultSettings, autoStartBreaks: false, autoStartFocus: false }
+    const cli = harness(emptyData(settings))
+    cli.run('start')
+
+    cli.at(T0 + 37 * MIN)
+    expect(cli.json('status').catchUp).toMatch(/ended 12 minutes ago/)
+    cli.at(T0 + 205 * MIN)
+    expect(cli.json('status').catchUp).toMatch(/ended 3 hours ago/)
+  })
+
   it('never back-dates the phase it resumes', () => {
     const cli = harness()
     cli.run('start')

@@ -57,6 +57,30 @@ describe('main screen', () => {
     expect(screen.getByRole('button', { name: 'Start' })).toBeInTheDocument()
   })
 
+  it('says how long ago a session ended, also when the page is opened again later', () => {
+    // Noticed twelve minutes late, three hours ago, and saved with the rest.
+    const endedAt = Date.now() - 3 * 3_600_000
+    const record: SessionRecord = {
+      id: 'missed',
+      mode: 'focus',
+      startedAt: endedAt - 1_500_000,
+      endedAt,
+      plannedMs: 1_500_000,
+      actualMs: 1_500_000,
+      overtimeMs: 0,
+      outcome: 'completed',
+      taskId: null,
+      tag: null,
+      interruptions: { internal: 0, external: 0 },
+      intention: null,
+      note: null,
+      rating: null,
+    }
+    useApp.setState({ sessions: [record], lastEnded: { record, lateByMs: 12 * 60_000 } })
+    render(<App />)
+    expect(screen.getByText('3 hours ago')).toBeInTheDocument()
+  })
+
   it('starts then pauses', async () => {
     const user = userEvent.setup()
     render(<App />)

@@ -185,7 +185,7 @@ export function viewOf(data: AppData, deps: Deps, headline: string | null = null
     // app uses before it decides the tab was asleep.
     catchUp:
       data.lastEnded && data.lastEnded.lateByMs > 60_000
-        ? `Your ${MODE_WORD[data.lastEnded.record.mode]} ended ${minutesAgo(data.lastEnded.lateByMs)}. It was recorded at the right time.`
+        ? `Your ${MODE_WORD[data.lastEnded.record.mode]} ended ${minutesAgo(now - data.lastEnded.record.endedAt)}. It was recorded at the right time.`
         : null,
     phase: {
       mode: data.timer.mode,

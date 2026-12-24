@@ -1,4 +1,5 @@
-import { elapsedMs, progress as progressOf, remainingMs } from '@basilico/core'
+import { useState } from 'react'
+import { elapsedMs, progress as progressOf, remainingMs, type SessionRecord } from '@basilico/core'
 import { useApp } from '../../store/app'
 import { Button } from '../../ui/Button'
 import {
@@ -27,7 +28,6 @@ export function TimerScreen() {
   const donePhase = useApp((s) => s.donePhase)
   const voidPhase = useApp((s) => s.voidPhase)
   const resetPhase = useApp((s) => s.resetPhase)
-  const dismissEnded = useApp((s) => s.dismissEnded)
 
   const live = timer.status === 'running' || timer.status === 'overtime'
   const now = useNow(live)
@@ -46,21 +46,7 @@ export function TimerScreen() {
 
   return (
     <div className="flex flex-col items-center gap-8 py-10">
-      {missed && (
-        <div
-          role="status"
-          className="border-ink-800 bg-ink-900 text-ink-300 flex max-w-md items-center gap-3 rounded-xl border px-4 py-3 text-sm"
-        >
-          <span>
-            Your {MODE_LABEL[missed.record.mode].toLowerCase()} ended{' '}
-            <strong className="text-ink-100 font-medium">{formatAgo(missed.lateByMs)}</strong>. The
-            session was recorded at the right time.
-          </span>
-          <Button variant="ghost" size="sm" onClick={dismissEnded}>
-            Got it
-          </Button>
-        </div>
-      )}
+      {missed && <Missed key={missed.record.id} record={missed.record} />}
 
       {/* The counts belong to the ring, not to the controls: one group. */}
       <div className="flex flex-col items-center gap-4">
@@ -168,6 +154,29 @@ export function TimerScreen() {
       <IntentionField />
       <SessionLog />
       <ActiveTaskBar />
+    </div>
+  )
+}
+
+function Missed({ record }: { record: SessionRecord }) {
+  const dismissEnded = useApp((s) => s.dismissEnded)
+  // Read once: a page opened again hours later says so, and one left open does
+  // not announce a new figure every minute.
+  const [now] = useState(() => Date.now())
+
+  return (
+    <div
+      role="status"
+      className="border-ink-800 bg-ink-900 text-ink-300 flex max-w-md items-center gap-3 rounded-xl border px-4 py-3 text-sm"
+    >
+      <span>
+        Your {MODE_LABEL[record.mode].toLowerCase()} ended{' '}
+        <strong className="text-ink-100 font-medium">{formatAgo(now - record.endedAt)}</strong>. The
+        session was recorded at the right time.
+      </span>
+      <Button variant="ghost" size="sm" onClick={dismissEnded}>
+        Got it
+      </Button>
     </div>
   )
 }
