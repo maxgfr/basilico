@@ -6,8 +6,8 @@ const isPlain = (value: unknown): value is Record<string, unknown> =>
 /**
  * Reads the state file. No file yet, or an empty one, is a fresh start.
  *
- * Anything else that cannot be read throws. Every command writes the state
- * back, `status` included: taken for an empty state, a damaged log would be
+ * Anything else that cannot be read throws. Every command may write the
+ * state back, `status` included: taken for an empty state, a damaged log would be
  * replaced by the defaults on the spot.
  */
 export function readStateFile(path: string): unknown {

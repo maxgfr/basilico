@@ -99,9 +99,11 @@ export function run(argv: readonly string[], io: Io): Outcome {
   }
 
   const deps: Deps = { now: io.now, uid: io.uid }
+  let read: unknown
   let stored: AppData
   try {
-    stored = parseData(io.readState(), io.now)
+    read = io.readState()
+    stored = parseData(read, io.now)
   } catch (error) {
     const reason = error instanceof Error ? error.message : String(error)
     return { stdout: '', stderr: `${UNREADABLE}\n${reason}`, code: 1 }
@@ -115,9 +117,11 @@ export function run(argv: readonly string[], io: Io): Outcome {
 
   if (!result.ok) return { stdout: '', stderr: result.error, code: 1 }
 
-  // Reconciliation alone can close a phase, so the state is always worth
-  // writing back — even for a read-only-looking `status`.
-  io.writeState(result.data)
+  // Reconciliation alone can close a phase, so even a read-only-looking `status`
+  // may have something to write. When nothing changed it writes nothing: a status
+  // bar asks all the time, and writing back what it read would erase what another
+  // command has recorded since.
+  if (JSON.stringify(result.data) !== JSON.stringify(read)) io.writeState(result.data)
 
   const text =
     flags.line && result.output.kind === 'view'

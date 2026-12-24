@@ -15,6 +15,7 @@ function harness(initial: AppData = emptyData()) {
   const files = new Map<string, string>()
   let stored: AppData = initial
   let seq = 0
+  let writes = 0
   let now = T0
 
   const io = (): Io => ({
@@ -22,6 +23,7 @@ function harness(initial: AppData = emptyData()) {
     uid: () => `id-${++seq}`,
     readState: () => JSON.parse(JSON.stringify(stored)) as unknown,
     writeState: (data) => {
+      writes++
       // Round-tripped through JSON on purpose: anything the real file cannot
       // carry must break here rather than in someone's terminal.
       stored = JSON.parse(JSON.stringify(data)) as AppData
@@ -39,6 +41,7 @@ function harness(initial: AppData = emptyData()) {
       now = ms
     },
     state: () => stored,
+    writes: () => writes,
     run: (...argv: string[]): Outcome => run(argv, io()),
     json: (...argv: string[]): Record<string, unknown> => {
       const out = run([...argv, '--json'], io())
@@ -330,6 +333,31 @@ describe('the bridge to the web app', () => {
     cli.files.set('/tmp/junk.json', 'not json at all')
     const out = cli.run('import', '/tmp/junk.json')
     expect(out.code).toBe(1)
+    expect(cli.state().sessions).toHaveLength(1)
+  })
+})
+
+describe('the state file', () => {
+  it('is only written by a command that changes something', () => {
+    const cli = harness()
+    cli.run('tasks', 'add', 'Write the core')
+    cli.run('start')
+    cli.at(T0 + 20 * MIN)
+    cli.run('pause')
+
+    // A status bar asks every second. Written back, what it read would erase
+    // what a command run at the same moment has just recorded.
+    const written = cli.writes()
+    for (const argv of [['status', '--line'], ['tasks'], ['stats'], ['export']]) {
+      expect(cli.run(...argv).code).toBe(0)
+    }
+    expect(cli.writes()).toBe(written)
+
+    // Closing a phase that is over is a change, whoever notices it.
+    cli.run('resume')
+    cli.at(T0 + 60 * MIN)
+    cli.run('status')
+    expect(cli.writes()).toBe(written + 2)
     expect(cli.state().sessions).toHaveLength(1)
   })
 })
