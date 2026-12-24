@@ -456,10 +456,13 @@ export function taskStatus(
   if (!found.ok) return fail(found.error)
 
   // Rolled forward: a restored task still planned for a past day is in no list.
-  const tasks = carryOver(
-    setTaskStatus(data.tasks, found.task.id, status, deps.now),
-    dayKey(deps.now),
-  )
+  const today = dayKey(deps.now)
+  let tasks = carryOver(setTaskStatus(data.tasks, found.task.id, status, deps.now), today)
+  // Like the web app: ticked off from the backlog, it was done today. Without a
+  // day it would be in no list.
+  if (status === 'done' && found.task.plannedFor === null) {
+    tasks = planTask(tasks, found.task.id, today)
+  }
   const activeTaskId =
     status === 'active' || data.activeTaskId !== found.task.id ? data.activeTaskId : null
   return listTasks({ ...data, tasks, activeTaskId }, deps)
@@ -468,7 +471,12 @@ export function taskStatus(
 export function planTaskCmd(data: AppData, deps: Deps, query: string, day: string | null): Result {
   const found = findTask(data.tasks, query)
   if (!found.ok) return fail(found.error)
-  return listTasks({ ...data, tasks: planTask(data.tasks, found.task.id, day) }, deps)
+  // The backlog only holds open tasks: a done one sent there is to be done again.
+  const tasks =
+    day === null && found.task.status === 'done'
+      ? setTaskStatus(data.tasks, found.task.id, 'active', deps.now)
+      : data.tasks
+  return listTasks({ ...data, tasks: planTask(tasks, found.task.id, day) }, deps)
 }
 
 export function activateTask(data: AppData, deps: Deps, query: string): Result {

@@ -271,6 +271,17 @@ describe('tasks', () => {
     expect(cli.run('tasks', 'restore', 'nothing').code).toBe(1)
   })
 
+  it('keeps in a list a task ticked off from the backlog, or sent there once done', () => {
+    const cli = harness()
+    cli.run('tasks', 'add', 'Write the core')
+    cli.run('tasks', 'plan', 'core', '--backlog')
+
+    expect(cli.json('tasks', 'done', 'core').today).toMatchObject([{ status: 'done' }])
+    expect(cli.json('tasks', 'plan', 'core', '--backlog').backlog).toMatchObject([
+      { status: 'active' },
+    ])
+  })
+
   it('picks the tag out of the title', () => {
     const cli = harness()
     cli.run('tasks', 'add', 'Write', 'the', 'core', '#basilico')
