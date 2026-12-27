@@ -42,6 +42,7 @@ export function SessionLog() {
 
   const record = lastEnded?.record
   const id = record?.id
+  const isGone = useApp((s) => id !== undefined && !s.sessions.some((one) => one.id === id))
 
   // A fresh session means a fresh note field, otherwise the previous one's text
   // would be sitting there waiting to be attributed to the wrong session. Reset
@@ -81,6 +82,12 @@ export function SessionLog() {
           Dismiss
         </Button>
       </div>
+
+      {isGone && (
+        <p role="status" className="text-ink-600 text-xs">
+          This session was deleted on another device. A rating or a note puts it back.
+        </p>
+      )}
 
       {record.intention && (
         <p className="text-ink-600 text-xs">

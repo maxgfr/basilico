@@ -3,6 +3,11 @@ import { defineConfig } from 'vite'
 import react from '@vitejs/plugin-react'
 import tailwindcss from '@tailwindcss/vite'
 import { VitePWA } from 'vite-plugin-pwa'
+import { localkeepCourier } from 'localkeep/vite'
+
+// Only names the chunk of the encryption `pqbox-<hash>.js`. The page of localkeep
+// that calls the storage is for sites whose policy forbids it: this one has none.
+const { name, outputOptions } = localkeepCourier()
 
 // The site is published at the root of https://basilico.maxgfr.fr/, so `base`
 // is Vite's default, '/', in CI as well as locally.
@@ -10,6 +15,7 @@ export default defineConfig({
   plugins: [
     react(),
     tailwindcss(),
+    { name, outputOptions },
     VitePWA({
       registerType: 'autoUpdate',
       includeAssets: ['favicon.svg', 'icons/apple-touch-icon.png'],
@@ -22,7 +28,21 @@ export default defineConfig({
         // Brings over the data of the old address: a page of its own, neither
         // kept by the worker nor answered with the app.
         // The same goes for the pages and the picture made for search engines.
-        globIgnores: ['**/node_modules/**/*', '**/move.html', 'about/**', 'og.png'],
+        // The encryption of the sync is fetched, and kept, once it is set up.
+        globIgnores: [
+          '**/node_modules/**/*',
+          '**/move.html',
+          'about/**',
+          'og.png',
+          '**/pqbox-*.js',
+        ],
+        runtimeCaching: [
+          {
+            urlPattern: /\/pqbox-[\w-]+\.js$/,
+            handler: 'CacheFirst',
+            options: { cacheName: 'basilico-pqbox', expiration: { maxEntries: 2 } },
+          },
+        ],
         navigateFallbackDenylist: [
           /^\/(?:move\.html|about(?:\/|$)|robots\.txt|sitemap\.xml|og\.png)/,
         ],
@@ -34,7 +54,7 @@ export default defineConfig({
         name: 'basilico — focus timer',
         short_name: 'basilico',
         description:
-          'A local-first focus timer: sessions, tasks, stats and alerts. No account, no server.',
+          'A local-first focus timer: sessions, tasks, stats and alerts. No account, no server of ours.',
         start_url: './',
         scope: './',
         display: 'standalone',

@@ -3,6 +3,7 @@ import userEvent from '@testing-library/user-event'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { App } from './App'
 import { STORAGE_KEY, useApp } from './store/app'
+import { sync } from './sync/switch'
 import {
   createBackup,
   createTimerState,
@@ -27,6 +28,8 @@ function resetApp() {
     resetsToday: { day: '', count: 0 },
     pending: [],
     replaced: null,
+    replacedBy: null,
+    held: null,
   })
 }
 
@@ -174,6 +177,28 @@ describe('tasks', () => {
     await user.type(estimate, '4')
     await user.click(screen.getByRole('button', { name: 'Save' }))
     expect(useApp.getState().tasks).toEqual([{ ...theirs, estimatedPomodoros: 4 }])
+  })
+
+  it('keeps the form open when the task is moved or deleted elsewhere, and can put it back', async () => {
+    const user = userEvent.setup()
+    const task = taskNamed('Shared', 0, { notes: 'Old notes' })
+    useApp.setState({ tasks: [task] })
+    render(<App />)
+    await user.click(screen.getByRole('button', { name: 'Actions for Shared' }))
+    await user.click(screen.getByRole('button', { name: 'Edit' }))
+    await user.clear(screen.getByLabelText('Title of Shared'))
+    await user.type(screen.getByLabelText('Title of Shared'), 'Half typed')
+
+    // Finished on another device, then deleted there.
+    act(() => useApp.setState({ tasks: [{ ...task, status: 'done', completedAt: 1 }] }))
+    expect(screen.getByLabelText('Title of Shared')).toHaveValue('Half typed')
+    expect(screen.queryByText(/deleted elsewhere/)).not.toBeInTheDocument()
+    act(() => useApp.setState({ tasks: [] }))
+    expect(screen.getByLabelText('Title of Shared')).toHaveValue('Half typed')
+    expect(screen.getByRole('alert')).toHaveTextContent('deleted elsewhere')
+
+    await user.click(screen.getByRole('button', { name: 'Save' }))
+    expect(useApp.getState().tasks).toEqual([{ ...task, title: 'Half typed' }])
   })
 
   it('shows the description on the row once it has one', async () => {
@@ -599,6 +624,29 @@ describe('replacing everything', () => {
     expect(useApp.getState().tasks).toHaveLength(0)
     await user.click(screen.getByRole('button', { name: 'Undo' }))
     expect(useApp.getState().tasks[0]?.title).toBe('Months of work')
+  })
+})
+
+describe('erasing, with what the sync keeps in this browser', () => {
+  it('erases nothing when that cannot be erased first, and says so', async () => {
+    const forget = vi.spyOn(sync, 'forget').mockRejectedValueOnce(new Error('blocked'))
+    const user = userEvent.setup()
+    useApp.setState({ tasks: [taskNamed('Months of work', 0)] })
+    window.location.hash = '#/settings'
+    render(<App />)
+    const erase = async () => {
+      await user.click(screen.getByRole('button', { name: 'Erase' }))
+      await user.click(screen.getByRole('button', { name: 'Yes, erase it all' }))
+    }
+    await erase()
+    expect(await screen.findByText(/Nothing was erased/)).toBeInTheDocument()
+    expect(useApp.getState().tasks).toHaveLength(1)
+
+    await erase()
+    expect(await screen.findByText('Data erased.')).toBeInTheDocument()
+    expect(forget).toHaveBeenCalledTimes(2)
+    expect(useApp.getState().tasks).toHaveLength(0)
+    forget.mockRestore()
   })
 })
 

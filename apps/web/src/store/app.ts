@@ -8,6 +8,7 @@ import {
   subscribeOutside,
 } from '../platform/storage'
 import { replay, SNAPSHOT_VERSION } from './snapshot'
+import { same, takeBack, type Kept } from '../sync/records'
 import {
   addInterruption,
   advance,
@@ -87,6 +88,14 @@ type AppState = {
   today: string
   /** What an import or an erase replaced, kept in memory so it can be undone. */
   replaced: SavedState | null
+  /** What it was replaced with: tells what changed since. */
+  replacedBy: SavedState | null
+  /**
+   * The timer behaviour the phase that started then keeps until it ends, when a
+   * sync brings another one: stopped dead in the middle of its overtime, a focus
+   * would lose what was worked past zero.
+   */
+  held: { startedAt: number; mode: Settings['mode'] } | null
 
   tick: (now: number) => void
   toggle: (now: number) => void
@@ -106,6 +115,8 @@ type AppState = {
   annotateLast: (patch: SessionAnnotation) => void
   annotate: (id: string, patch: SessionAnnotation) => void
   editTask: (id: string, patch: Partial<Task>) => void
+  /** Puts back a task that was deleted on another device while it was being edited here. */
+  restoreTask: (task: Task) => void
   setStatus: (id: string, status: TaskStatus, now: number) => void
   dropTask: (id: string) => void
   /** Puts a task in the place of its neighbour in the list it is shown in. */
@@ -115,7 +126,10 @@ type AppState = {
   exportBackup: (now: number) => Backup
   replaceAll: (backup: Backup) => void
   clearEverything: () => void
-  undoReplace: () => void
+  /** `keepSince`: what came after the import or the erase stays, from here or from a sync. */
+  undoReplace: (keepSince?: boolean) => void
+  /** Takes what a sync brings. The phase under way goes on as it is. */
+  takeSynced: (next: Kept) => void
 }
 
 /**
@@ -175,8 +189,21 @@ export const useApp = create<AppState>()(
   persist(
     (set, get) => {
       const ctx = (now: number) => {
-        const { settings, tasks, activeTaskId } = get()
-        return { now, settings, uid, task: tasks.find((t) => t.id === activeTaskId) ?? null }
+        const { settings, tasks, activeTaskId, timer, held } = get()
+        const mode =
+          timer.mode === 'focus' && held?.startedAt === timer.startedAt ? held?.mode : null
+        return {
+          now,
+          settings: mode ? { ...settings, mode } : settings,
+          uid,
+          task: tasks.find((t) => t.id === activeTaskId) ?? null,
+        }
+      }
+
+      /** Swapped rather than dropped: an undo pressed by mistake is undone too. */
+      const replace = (next: Partial<SavedState>) => {
+        const replaced = savedState(get())
+        set({ ...next, replaced, replacedBy: { ...replaced, ...next } })
       }
 
       /** Applies the core's events: log, counters, side-effect queue. */
@@ -223,6 +250,8 @@ export const useApp = create<AppState>()(
         hydrated: false,
         today: dayKey(Date.now()),
         replaced: null,
+        replacedBy: null,
+        held: null,
 
         tick: (now) => {
           const { timer, tasks } = get()
@@ -311,7 +340,8 @@ export const useApp = create<AppState>()(
           const settings = { ...get().settings, ...patch }
           // New durations only apply while idle: we never stretch a phase that
           // is already running out from under the user.
-          set({ settings, timer: applySettings(get().timer, settings) })
+          const held = settings.mode === get().settings.mode ? get().held : null
+          set({ settings, timer: applySettings(get().timer, settings), held })
         },
 
         addTask: (raw, estimatedPomodoros, now) => {
@@ -345,9 +375,14 @@ export const useApp = create<AppState>()(
         annotateLast: (patch) => {
           const { lastEnded, sessions } = get()
           if (!lastEnded) return
+          const { record } = lastEnded
+          // Deleted on another device, it is put back by what is said of it here.
+          const log = sessions.some((s) => s.id === record.id)
+            ? sessions
+            : appendSession(sessions, record)
           set({
-            sessions: annotateSession(sessions, lastEnded.record.id, patch),
-            lastEnded: { ...lastEnded, record: { ...lastEnded.record, ...patch } },
+            sessions: annotateSession(log, record.id, patch),
+            lastEnded: { ...lastEnded, record: { ...record, ...patch } },
           })
         },
 
@@ -357,6 +392,11 @@ export const useApp = create<AppState>()(
         },
 
         editTask: (id, patch) => set({ tasks: updateTaskCore(get().tasks, id, patch) }),
+        restoreTask: (task) => {
+          const { tasks } = get()
+          if (tasks.some((t) => t.id === task.id)) return
+          set({ tasks: carryOver([...tasks, task], dayKey(Date.now())) })
+        },
 
         setStatus: (id, status, now) => {
           let tasks = setTaskStatus(get().tasks, id, status, now)
@@ -393,8 +433,7 @@ export const useApp = create<AppState>()(
         },
 
         replaceAll: (backup) =>
-          set({
-            replaced: savedState(get()),
+          replace({
             settings: backup.settings,
             sessions: backup.sessions,
             tasks: backup.tasks,
@@ -407,8 +446,7 @@ export const useApp = create<AppState>()(
           }),
 
         clearEverything: () =>
-          set({
-            replaced: savedState(get()),
+          replace({
             sessions: [],
             tasks: [],
             activeTaskId: null,
@@ -419,12 +457,41 @@ export const useApp = create<AppState>()(
             resetsToday: { day: '', count: 0 },
           }),
 
-        // Swapped rather than dropped: an undo pressed by mistake is undone too.
-        undoReplace: () => {
-          const { replaced } = get()
+        undoReplace: (keepSince = false) => {
+          const { replaced, replacedBy } = get()
           if (!replaced) return
-          set({ ...replaced, replaced: savedState(get()) })
+          if (keepSince && replacedBy) {
+            const now = savedState(get())
+            const kept = takeBack(replaced, replacedBy, now, dayKey(Date.now()))
+            // A phase started since goes on.
+            const own = same(now.timer, replacedBy.timer) ? replaced : now
+            replace({ ...own, ...kept })
+          } else replace(replaced)
           get().tick(Date.now())
+        },
+
+        takeSynced: ({ settings, sessions, tasks }) => {
+          const { timer, lastEnded, activeTaskId, ...state } = get()
+          const isRunning = timer.status !== 'idle' && timer.startedAt !== null
+          const held = state.held?.startedAt === timer.startedAt ? state.held : null
+          const record = sessions.find((s) => s.id === lastEnded?.record.id)
+          const active = tasks.find((t) => t.id === activeTaskId)
+          const wasActive = state.tasks.find((t) => t.id === activeTaskId)?.status === 'active'
+          set({
+            settings,
+            sessions,
+            tasks,
+            timer: same(settings.durations, state.settings.durations)
+              ? timer
+              : applySettings(timer, settings),
+            held:
+              isRunning && settings.mode !== state.settings.mode
+                ? (held ?? { startedAt: timer.startedAt ?? 0, mode: state.settings.mode })
+                : held,
+            // Finished, archived or deleted elsewhere: as when it is done here.
+            activeTaskId: active && (active.status === 'active' || !wasActive) ? active.id : null,
+            lastEnded: lastEnded && record ? { ...lastEnded, record } : lastEnded,
+          })
         },
       }
     },

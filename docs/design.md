@@ -134,7 +134,7 @@ screen in both themes.
   have solved it server-free (Notification Triggers) was abandoned by Chrome.
 - Data lives in one browser. Safari deletes all script-writable storage for sites not visited in
   seven days — the app requests persistent storage and pushes exports.
-- No sync. Export and import to move between machines.
+- One browser, one history, unless the user sets up a storage of their own. Export and import otherwise.
 
 ## Recording, beyond the numbers
 
@@ -352,9 +352,26 @@ There is **no alarm**. Without a daemon, a command that is not running cannot
 ring — the same limitation the README already states for a closed tab, and the
 same answer: `status` catches up instead of warning.
 
+## Sync, without a server
+
+Off by default. [localkeep](https://github.com/maxgfr/localkeep) keeps a copy, encrypted end to end, on
+a storage the user owns; `apps/web/src/sync/` gives it the saved state as records and takes them back.
+The stored format did not change for it.
+
+- **A record per session and per task**, one for the order of the tasks, one for the timer settings when
+  they are not the defaults. The running timer, the active task and what suits one device (theme, sound,
+  alerts) are not in it.
+- **What the app does by itself is no edit.** An unfinished task rolls over every midnight, on every
+  device: it is sent as planned for "today", not for a date, or a task deleted elsewhere would come back.
+- **Pomodoros are counted from the log.** Two devices that both credit a task start from the same number;
+  the sessions tell how many there were.
+- **The sync goes through the store of the page**, under the same revision counter as any tab: it gives
+  way to another tab's save, and a phase under way keeps the behaviour it started with.
+- **Nothing of it loads while it is off**, but the kilobyte that knows whether it is on. The encryption
+  is left out of the precache.
+
 ## Not built
 
-- **Sync between devices.** Deliberate: it would need a server, which is the one thing this project
-  refuses. Export and import cover moving machines — including between the browser and the CLI.
+- **Sync between the browser and the CLI.** Export and import cover it.
 - **A Chrome Web Store listing.** The extension is loaded unpacked from a release zip; publishing
   needs a paid developer account and a review round.

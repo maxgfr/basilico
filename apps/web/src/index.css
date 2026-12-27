@@ -56,6 +56,19 @@ body,
   height: 100%;
 }
 
+/* The panel of localkeep: its lines are also the edges of its fields. */
+localkeep-panel {
+  --lk-accent: var(--color-focus);
+  --lk-on-accent: var(--color-ink-950);
+  --lk-bg: var(--color-ink-950);
+  --lk-fg: var(--color-ink-100);
+  --lk-muted: var(--color-ink-600);
+  --lk-line: var(--color-ink-600);
+  --lk-danger: var(--color-danger);
+  --lk-radius: 0.5rem;
+  --lk-font: var(--font-sans);
+}
+
 body {
   margin: 0;
   font-family: var(--font-sans);

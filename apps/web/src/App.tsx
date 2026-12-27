@@ -1,4 +1,4 @@
-import { useSyncExternalStore } from 'react'
+import { useState, useSyncExternalStore } from 'react'
 import { dayKey } from '@basilico/core'
 import { ROUTES, useRoute, type RouteName } from './lib/router'
 import { TimerScreen } from './features/timer/TimerScreen'
@@ -15,6 +15,7 @@ import { ThemeToggle } from './ui/ThemeToggle'
 import { storageFailed, storageUnreadable, subscribeStorage } from './platform/storage'
 import { startOver } from './store/app'
 import { download } from './lib/download'
+import { sync } from './sync/switch'
 import { Button } from './ui/Button'
 
 export function App() {
@@ -72,6 +73,9 @@ function StorageWarning() {
 }
 
 async function saveAndStartOver(): Promise<void> {
+  // What is missing here from now on was not deleted: a sync must not take it for
+  // that. Set up again, the storage gives back what it has.
+  await sync.forget()
   const text = await startOver()
   if (text === null) return
   download(`basilico-unreadable-${dayKey(Date.now())}.json`, text, 'application/json')
@@ -82,6 +86,7 @@ async function saveAndStartOver(): Promise<void> {
  * it, so nothing is saved until the person has it in a file and says so.
  */
 function UnreadableWarning() {
+  const [failed, setFailed] = useState(false)
   return (
     <div
       role="alert"
@@ -91,9 +96,17 @@ function UnreadableWarning() {
         The history saved in this browser could not be read. It has been left as it is, and nothing
         you do now is saved. If reloading the page does not help, download it and start over.
       </p>
-      <Button variant="danger" className="mt-3" onClick={() => void saveAndStartOver()}>
+      <Button
+        variant="danger"
+        className="mt-3"
+        onClick={() => {
+          setFailed(false)
+          saveAndStartOver().catch(() => setFailed(true))
+        }}
+      >
         Download it and start over
       </Button>
+      {failed && <p className="mt-3">That did not work. Close the other tabs of basilico first.</p>}
     </div>
   )
 }
@@ -122,7 +135,8 @@ function Footer() {
         </a>
       </p>
       <p>
-        No account, no server, no tracking — your sessions never leave this browser.{' '}
+        No account, no server of ours, no tracking — your sessions stay in this browser, unless you
+        set up a storage of your own.{' '}
         <a
           href={`${ROUTES.settings.hash}`}
           className="hover:text-ink-100 underline underline-offset-4"

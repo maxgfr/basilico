@@ -57,6 +57,51 @@ export const TaskList = memo(function TaskList() {
   const load = dayLoad(tasks, today)
   const spent = timeByTask(sessions)
 
+  /**
+   * The tasks being edited, as they were when their form opened, and the list it
+   * is in. Another tab or another device may finish, move or delete one: the form
+   * stays where it is, with what was typed in it.
+   */
+  const [editing, setEditing] = useState<ReadonlyMap<string, Editing>>(new Map())
+  const edit = (task: Task, name: ListName) =>
+    setEditing((now) => new Map(now).set(task.id, { task, name }))
+  // Stable: the editor hangs a document listener on it.
+  const stopEditing = useCallback(
+    (id: string) => setEditing((now) => new Map([...now].filter(([other]) => other !== id))),
+    [],
+  )
+  /** A list as it is shown, with the forms that are open in it. */
+  const rowsOf = (name: ListName, list: Task[]): Task[] => {
+    if (editing.size === 0) return list
+    const here = [...editing.values()].filter((one) => one.name === name).map((one) => one.task)
+    return [
+      ...list.filter((task) => !editing.has(task.id)),
+      ...here.map((task) => tasks.find((t) => t.id === task.id) ?? task),
+    ].toSorted((a, b) => a.order - b.order)
+  }
+  const openRows = rowsOf('open', open)
+  const doneRows = rowsOf('done', done)
+  const waitingRows = rowsOf('waiting', waiting)
+  const row = (name: ListName, list: Task[]) => (task: Task) =>
+    editing.has(task.id) ? (
+      <TaskEditor
+        key={task.id}
+        task={task}
+        isGone={!tasks.some((t) => t.id === task.id)}
+        onDone={stopEditing}
+      />
+    ) : (
+      <TaskRow
+        key={task.id}
+        task={task}
+        list={list}
+        spentMs={spent.get(task.id) ?? 0}
+        active={name !== 'done' && task.id === activeTaskId}
+        onActivate={() => setActiveTask(task.id)}
+        onEdit={() => edit(task, name)}
+      />
+    )
+
   return (
     <div className="flex w-full flex-col gap-8">
       <section aria-labelledby="today-heading" className="flex flex-col gap-4">
@@ -76,46 +121,22 @@ export const TaskList = memo(function TaskList() {
           onAdd={(raw, estimate) => addTask(raw, estimate, Date.now())}
         />
 
-        {open.length === 0 && done.length === 0 ? (
+        {openRows.length === 0 && doneRows.length === 0 ? (
           <EmptyTasks hasBacklog={waiting.length > 0} />
         ) : (
-          <ul className="flex flex-col gap-1">
-            {open.map((task, index) => (
-              <TaskRow
-                key={task.id}
-                task={task}
-                index={index}
-                list={open}
-                spentMs={spent.get(task.id) ?? 0}
-                active={task.id === activeTaskId}
-                onActivate={() => setActiveTask(task.id)}
-              />
-            ))}
-          </ul>
+          <ul className="flex flex-col gap-1">{openRows.map(row('open', open))}</ul>
         )}
 
         {load.remaining > 0 && (
           <DayLoadNote remaining={load.remaining} focusMinutes={focusMinutes} goal={goalMinutes} />
         )}
 
-        {done.length > 0 && (
+        {doneRows.length > 0 && (
           <details className="text-ink-600 text-sm">
             <summary className="hover:text-ink-300 cursor-pointer select-none">
               {done.length} done today
             </summary>
-            <ul className="mt-2 flex flex-col gap-1">
-              {done.map((task, index) => (
-                <TaskRow
-                  key={task.id}
-                  task={task}
-                  index={index}
-                  list={done}
-                  spentMs={spent.get(task.id) ?? 0}
-                  active={false}
-                  onActivate={() => setActiveTask(task.id)}
-                />
-              ))}
-            </ul>
+            <ul className="mt-2 flex flex-col gap-1">{doneRows.map(row('done', done))}</ul>
           </details>
         )}
       </section>
@@ -135,25 +156,13 @@ export const TaskList = memo(function TaskList() {
             <span className="text-ink-600 text-xs">{waiting.length} waiting</span>
           )}
         </div>
-        {waiting.length === 0 ? (
+        {waitingRows.length === 0 ? (
           <p className="border-ink-800 text-ink-600 rounded-xl border border-dashed p-4 text-xs">
             Everything you might do one day, without a date on it. Move a task here from its ⋯ menu
             when it is not for today.
           </p>
         ) : (
-          <ul className="flex flex-col gap-1">
-            {waiting.map((task, index) => (
-              <TaskRow
-                key={task.id}
-                task={task}
-                index={index}
-                list={waiting}
-                spentMs={spent.get(task.id) ?? 0}
-                active={task.id === activeTaskId}
-                onActivate={() => setActiveTask(task.id)}
-              />
-            ))}
-          </ul>
+          <ul className="flex flex-col gap-1">{waitingRows.map(row('waiting', waiting))}</ul>
         )}
       </section>
 
@@ -225,14 +234,17 @@ function EmptyTasks({ hasBacklog }: { hasBacklog: boolean }) {
   )
 }
 
+type ListName = 'open' | 'done' | 'waiting'
+type Editing = { task: Task; name: ListName }
+
 type RowProps = {
   task: Task
-  index: number
   /** The list the row is shown in, in order. */
   list: Task[]
   spentMs: number
   active: boolean
   onActivate: () => void
+  onEdit: () => void
 }
 
 /**
@@ -245,22 +257,13 @@ type RowProps = {
  * One branch also means one set of actions in the DOM, so nothing is announced
  * twice and no overlay can sit on top of the control meant to open it.
  */
-function RowMenu({
-  task,
-  index,
-  list,
-  onEdit,
-}: {
-  task: Task
-  index: number
-  list: Task[]
-  onEdit: () => void
-}) {
+function RowMenu({ task, list, onEdit }: { task: Task; list: Task[]; onEdit: () => void }) {
   const setStatus = useApp((s) => s.setStatus)
   const dropTask = useApp((s) => s.dropTask)
   const moveTask = useApp((s) => s.moveTask)
   const plan = useApp((s) => s.planTask)
   const menu = useMenu('end')
+  const index = menu.open ? list.indexOf(task) : -1
   const above = list[index - 1]
   const below = list[index + 1]
   const [confirmingDelete, setConfirmingDelete] = useState(false)
@@ -360,8 +363,19 @@ function RowMenu({
  * way back out — so this one says Save and Cancel, which is also the only thing
  * that reads as safe under a thumb.
  */
-function TaskEditor({ task, onDone }: { task: Task; onDone: () => void }) {
+function TaskEditor({
+  task,
+  isGone,
+  onDone,
+}: {
+  task: Task
+  /** Deleted from another tab or another device since the form opened. */
+  isGone: boolean
+  onDone: (id: string) => void
+}) {
   const editTask = useApp((s) => s.editTask)
+  const restoreTask = useApp((s) => s.restoreTask)
+  const { id } = task
 
   // What the fields showed when the form opened. The task itself can change
   // under it, from another tab.
@@ -393,11 +407,11 @@ function TaskEditor({ task, onDone }: { task: Task; onDone: () => void }) {
   // handlers hung on one only fire while focus is inside it.
   useEffect(() => {
     const onKeyDown = (event: KeyboardEvent) => {
-      if (event.key === 'Escape') onDone()
+      if (event.key === 'Escape') onDone(id)
     }
     document.addEventListener('keydown', onKeyDown)
     return () => document.removeEventListener('keydown', onKeyDown)
-  }, [onDone])
+  }, [id, onDone])
 
   const submit = (event: FormEvent) => {
     event.preventDefault()
@@ -412,13 +426,19 @@ function TaskEditor({ task, onDone }: { task: Task; onDone: () => void }) {
     if (after.tag !== before.tag) patch.tag = after.tag
     if (notes !== opened.notes) patch.notes = notes.trim() === '' ? null : notes.trim()
     if (estimate !== opened.estimate) patch.estimatedPomodoros = parseEstimate(estimate)
-    editTask(task.id, patch)
-    onDone()
+    if (isGone) restoreTask({ ...task, ...patch })
+    else editTask(id, patch)
+    onDone(id)
   }
 
   return (
     <li className="bg-ink-900 ring-ink-800 rounded-xl p-3 ring-1">
       <form onSubmit={submit} className="flex flex-col gap-3">
+        {isGone && (
+          <p role="alert" className="text-danger text-sm">
+            This task was deleted elsewhere in the meantime. Saving puts it back.
+          </p>
+        )}
         <input
           value={title}
           onChange={(e) => setTitle(e.target.value)}
@@ -448,7 +468,7 @@ function TaskEditor({ task, onDone }: { task: Task; onDone: () => void }) {
             pomodoros
           </label>
           <span className="flex-1" />
-          <Button type="button" variant="ghost" onClick={onDone}>
+          <Button type="button" variant="ghost" onClick={() => onDone(id)}>
             Cancel
           </Button>
           <Button type="submit" variant="primary" disabled={title.trim() === ''}>
@@ -460,15 +480,10 @@ function TaskEditor({ task, onDone }: { task: Task; onDone: () => void }) {
   )
 }
 
-function TaskRow({ task, index, list, spentMs, active, onActivate }: RowProps) {
+function TaskRow({ task, list, spentMs, active, onActivate, onEdit }: RowProps) {
   const setStatus = useApp((s) => s.setStatus)
-  const [editing, setEditing] = useState(false)
   const isDone = task.status === 'done'
-  // Stable: the editor hangs a document listener on it.
-  const stopEditing = useCallback(() => setEditing(false), [])
   const detailsId = useId()
-
-  if (editing) return <TaskEditor task={task} onDone={stopEditing} />
 
   const hasMeta = Boolean(task.tag) || spentMs > 0 || needsBreakdown(task)
 
@@ -542,7 +557,7 @@ function TaskRow({ task, index, list, spentMs, active, onActivate }: RowProps) {
           )}
         </button>
 
-        <RowMenu task={task} index={index} list={list} onEdit={() => setEditing(true)} />
+        <RowMenu task={task} list={list} onEdit={onEdit} />
       </div>
     </li>
   )

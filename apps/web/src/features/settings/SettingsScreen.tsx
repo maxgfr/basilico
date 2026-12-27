@@ -8,6 +8,8 @@ import { permissionState, requestPermission } from '../../platform/notifications
 import type { AlarmName } from '../../platform/sound'
 import { SHORTCUTS } from '../timer/shortcuts'
 import { DataSection } from './DataSection'
+import { SyncPanel } from '../../sync/SyncPanel'
+import { sync } from '../../sync/switch'
 import { useExtensionBridge } from '../../platform/extension'
 import { formatDuration } from '../../lib/format'
 
@@ -17,6 +19,9 @@ export function SettingsScreen() {
   const [permission, setPermission] = useState(permissionState)
   const [persisted, setPersisted] = useState<boolean | null>(null)
   const extensionVersion = useExtensionBridge()
+  const [synced, setSynced] = useState(sync.isSetUp)
+  /** Goes up with each erasing, after which the panel starts again from nothing. */
+  const [erasings, setErasings] = useState(0)
 
   useEffect(() => {
     void navigator.storage?.persisted?.().then(setPersisted)
@@ -379,7 +384,21 @@ export function SettingsScreen() {
         </Row>
       </Section>
 
-      <DataSection />
+      <Section
+        id="your-storage"
+        title="Your own storage"
+        description="Off unless you set it up. For a copy that is always up to date, and for your other devices."
+      >
+        <SyncPanel key={erasings} theme={settings.theme} onChange={setSynced} />
+      </Section>
+
+      <DataSection
+        synced={synced}
+        onErased={() => {
+          setSynced(false)
+          setErasings((n) => n + 1)
+        }}
+      />
 
       <Section id="shortcuts" title="Keyboard shortcuts">
         <dl className="grid grid-cols-[5rem_1fr] gap-y-2 text-sm">

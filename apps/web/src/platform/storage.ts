@@ -193,6 +193,29 @@ async function pickMode(): Promise<'idb' | 'local'> {
 
 /** Writes go one after the other: each is a full snapshot, and the last one must win. */
 let queue: Promise<void> = Promise.resolve()
+
+/** `outdated`: another tab had saved first, nothing was written, and its state is being read. */
+export type Outcome = 'saved' | 'outdated' | 'failed'
+/** What becomes of the last snapshot given to save. */
+let lastWrite: Promise<Outcome> = Promise.resolve('saved')
+
+/** Resolves once the last change made on this page is saved, or known not to be. */
+export const landed = (): Promise<Outcome> => lastWrite
+
+/**
+ * Whether this page holds what is saved: its writes are over, and no other tab
+ * has saved since. That tab says so, but a moment later.
+ */
+export async function isCurrent(name: string): Promise<boolean> {
+  await queue
+  if (mode !== 'idb') return true
+  let found: unknown
+  await run('readonly', (store) => {
+    const counter = store.get(revisionKey(name))
+    counter.addEventListener('success', () => (found = counter.result))
+  })
+  return found === undefined || found === revision
+}
 /** The snapshot not yet committed to IndexedDB, if any, and the revision it is to become. */
 let inFlight: { name: string; value: string; revision: number } | null = null
 
@@ -377,17 +400,22 @@ export const appStorage: StateStorage = {
       try {
         localStorage.setItem(name, value)
         setFailed(false)
+        lastWrite = Promise.resolve('saved')
       } catch {
         setFailed(true)
+        lastWrite = Promise.resolve('failed')
       }
       return
     }
     // Same as what is saved (a tick, a dismissed alert): nothing to write, and
     // nothing to tell the other tabs.
-    if (value === saved && inFlight === null) return
+    if (value === saved && inFlight === null) {
+      lastWrite = Promise.resolve('saved')
+      return
+    }
     const snapshot = { name, value, revision: (inFlight?.revision ?? revision) + 1 }
     inFlight = snapshot
-    queue = queue
+    lastWrite = queue
       .then(() => write(name, value))
       .then(
         (written) => {
@@ -396,9 +424,14 @@ export const appStorage: StateStorage = {
           if (inFlight === snapshot) inFlight = null
           setFailed(false)
           if (!written) notifyOutside()
+          return written ? 'saved' : 'outdated'
         },
-        () => setFailed(true),
+        () => {
+          setFailed(true)
+          return 'failed'
+        },
       )
+    queue = lastWrite.then(() => undefined)
     return queue
   },
 
@@ -430,6 +463,7 @@ export function resetStorageForTests(): void {
   failed = false
   unreadable = false
   queue = Promise.resolve()
+  lastWrite = Promise.resolve('saved')
   inFlight = null
   journaled = null
   revision = 0

@@ -6,7 +6,8 @@
 ### **[→ Open the app](https://basilico.maxgfr.fr/)**
 
 A focus timer built on the Pomodoro Technique®, with tasks, alerts and stats that are actually worth
-reading. Everything stays on your machine: no account, no server, no tracking, no ads.
+reading. Everything stays on your machine, or on a storage of your own if you set one up: no account,
+no server of ours, no tracking, no ads.
 
 [![Demo: a task is added, a 25-minute focus session runs to zero and is credited to it, then the stats show the year, the best hours and how accurate the estimates were](docs/demo.webp)](https://basilico.maxgfr.fr/)
 
@@ -44,10 +45,25 @@ These are the usual complaints about web-based timers. Better said upfront.
 - **Your data lives in your browser.** Clearing site data wipes it. Safari additionally deletes all
   storage for sites you haven't visited in 7 days. Settings can ask the browser for persistent
   storage and has a one-click export — use both.
-- **No sync.** One browser, one history — tabs of that browser follow each other. Export and import to move to another machine.
+- **One browser, one history, unless you set up [your own storage](#your-own-storage-optional).** Tabs
+  of that browser follow each other. Without a storage, export and import to move to another machine.
 - **The extension always rings the same alarm.** It runs its own offscreen audio, and the protocol
   only carries the deadline — so the alarm and volume you picked in the app apply to the tab, not to
   the notification the extension fires once that tab is gone.
+
+## Your own storage (optional)
+
+Off by default, and nothing of it is loaded until you ask for it. In Settings, you can keep a copy of
+your sessions, tasks and timer settings on a storage that is yours, and share them between your
+devices: GitHub, GitLab, Codeberg, S3, WebDAV, or a folder of yours, synced by Google Drive or iCloud
+for example. They are encrypted on your device first, by [localkeep](https://github.com/maxgfr/localkeep):
+the storage never sees them in clear, and there is no server of ours in between.
+
+- Changes made on two devices are merged, field by field. When both changed the same field, one version
+  shows and the other is set aside, to be put back from the panel.
+- The setup code connects another device. It holds the key: keep it like a password.
+- The running timer, the active task, the theme, sounds and alerts stay on each device.
+- "Erase everything" erases this browser only. The copy on your storage is yours to delete there.
 
 ## Chrome extension
 
@@ -101,8 +117,8 @@ basilico stats --today
 
 Add `--json` to any command for machine-readable output.
 
-**There is no sync with the browser, and there cannot be** — browser storage is not
-readable from a shell and this project runs no server. `basilico export` writes
+**There is no sync with the browser** — browser storage is not
+readable from a shell, and this project runs no server. `basilico export` writes
 the same backup Settings → Data reads, and `basilico import` accepts one back.
 It is a copy, not a link.
 

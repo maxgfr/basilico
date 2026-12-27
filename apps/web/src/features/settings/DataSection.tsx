@@ -4,10 +4,18 @@ import { useApp } from '../../store/app'
 import { Button } from '../../ui/Button'
 import { Row, Section } from '../../ui/Form'
 import { download } from '../../lib/download'
+import { sync } from '../../sync/switch'
 
 const stamp = () => dayKey(Date.now())
 
-export function DataSection() {
+export function DataSection({
+  synced,
+  onErased,
+}: {
+  /** Whether there is a copy on a storage of the user's own. */
+  synced: boolean
+  onErased: () => void
+}) {
   const sessions = useApp((s) => s.sessions)
   const tasks = useApp((s) => s.tasks)
   const exportBackup = useApp((s) => s.exportBackup)
@@ -19,6 +27,28 @@ export function DataSection() {
   const fileInput = useRef<HTMLInputElement>(null)
   const [message, setMessage] = useState<{ tone: 'ok' | 'error'; text: string } | null>(null)
   const [confirmingReset, setConfirmingReset] = useState(false)
+
+  /** What localkeep keeps here of the data goes first: were it left, "erased" would not be true. */
+  const eraseAll = async () => {
+    setConfirmingReset(false)
+    try {
+      await sync.forget()
+    } catch {
+      setMessage({
+        tone: 'error',
+        text: 'Nothing was erased: the browser would not let go of the copies kept for the sync. Close the other tabs of basilico, then try again.',
+      })
+      return
+    }
+    clearEverything()
+    onErased()
+    setMessage({
+      tone: 'ok',
+      text: synced
+        ? 'Data erased here. The copy on your storage and your other devices are as they were.'
+        : 'Data erased.',
+    })
+  }
 
   const onImport = async (file: File) => {
     const result = parseBackup(await file.text())
@@ -37,7 +67,7 @@ export function DataSection() {
     <Section
       id="data"
       title="Your data"
-      description="Everything lives in this browser. A regular export is the only real backup."
+      description="Everything lives in this browser. Without a storage of your own, a regular export is the only real backup."
     >
       <Row
         label="Full backup"
@@ -88,7 +118,14 @@ export function DataSection() {
         </Button>
       </Row>
 
-      <Row label="Import" hint="Replaces everything currently stored.">
+      <Row
+        label="Import"
+        hint={
+          synced
+            ? 'Replaces everything currently stored, on your storage and your other devices too.'
+            : 'Replaces everything currently stored.'
+        }
+      >
         <>
           <input
             ref={fileInput}
@@ -122,7 +159,8 @@ export function DataSection() {
         >
           <Button
             onClick={() => {
-              undoReplace()
+              // With a storage, some of what is here may come from another device.
+              undoReplace(synced)
               setMessage({ tone: 'ok', text: 'Put back.' })
             }}
           >
@@ -138,14 +176,7 @@ export function DataSection() {
       >
         {confirmingReset ? (
           <div className="flex items-center gap-2">
-            <Button
-              variant="danger"
-              onClick={() => {
-                clearEverything()
-                setConfirmingReset(false)
-                setMessage({ tone: 'ok', text: 'Data erased.' })
-              }}
-            >
+            <Button variant="danger" onClick={() => void eraseAll()}>
               Yes, erase it all
             </Button>
             <Button variant="ghost" onClick={() => setConfirmingReset(false)}>

@@ -3,6 +3,7 @@ import { createRoot } from 'react-dom/client'
 import { registerSW } from 'virtual:pwa-register'
 import { App } from './App'
 import { useApp } from './store/app'
+import { startSync } from './sync/switch'
 import './index.css'
 
 // The service worker makes the app installable and usable offline, and it is
@@ -11,6 +12,8 @@ import './index.css'
 // opens. Not this one: reloading the page as soon as it is ready would throw away
 // what is being typed, and leave a running session without sound.
 registerSW({ immediate: true, onNeedReload() {} })
+
+startSync()
 
 const root = document.getElementById('root')
 if (!root) throw new Error('#root not found')

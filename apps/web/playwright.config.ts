@@ -11,7 +11,12 @@ export default defineConfig({
   reporter: process.env.CI ? [['html', { open: 'never' }]] : 'list',
   use: { baseURL, trace: 'on-first-retry' },
   projects: [
-    { name: 'desktop', use: { ...devices['Desktop Chrome'] } },
+    {
+      name: 'desktop',
+      use: { ...devices['Desktop Chrome'] },
+      // It sets a phone's size of its own: once is enough.
+      testIgnore: 'sync.spec.ts',
+    },
     { name: 'mobile', use: { ...devices['Pixel 7'] } },
   ],
   webServer: {

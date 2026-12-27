@@ -18,7 +18,7 @@ const interruptionsSchema = z.object({
   external: z.number().int().min(0),
 })
 
-const sessionSchema = z.object({
+export const sessionSchema = z.object({
   id: z.string(),
   mode: z.enum(['focus', 'shortBreak', 'longBreak']),
   startedAt: z.number(),
@@ -38,7 +38,7 @@ const sessionSchema = z.object({
     .default(null),
 })
 
-const taskSchema = z.object({
+export const taskSchema = z.object({
   id: z.string(),
   title: z.string(),
   notes: z.string().nullable().default(null),
