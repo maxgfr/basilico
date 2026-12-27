@@ -6,10 +6,15 @@ import { Pomodoros } from './Pomodoros'
  * stats fill up with sessions pinned to the wrong thing.
  */
 export function ActiveTaskBar() {
-  const activeTaskId = useApp((s) => s.activeTaskId)
-  const task = useApp((s) => s.tasks.find((t) => t.id === s.activeTaskId) ?? null)
+  // Finished meanwhile, here or on another device, the task a focus was started
+  // on still gets it.
+  const task = useApp((s) => {
+    const { status, mode, taskId } = s.timer
+    const started = status !== 'idle' && mode === 'focus' ? taskId : null
+    return s.tasks.find((t) => t.id === (s.activeTaskId ?? started)) ?? null
+  })
 
-  if (!activeTaskId || !task) {
+  if (!task) {
     return (
       <p className="text-ink-600 px-4 text-center text-sm">
         No active task — this session won’t be attributed to anything.

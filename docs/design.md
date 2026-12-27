@@ -356,19 +356,22 @@ same answer: `status` catches up instead of warning.
 
 Off by default. [localkeep](https://github.com/maxgfr/localkeep) keeps a copy, encrypted end to end, on
 a storage the user owns; `apps/web/src/sync/` gives it the saved state as records and takes them back.
-The stored format did not change for it.
+The stored format did not change for it, but for `held`: the behaviour a running phase started with,
+saved while a sync has brought another one.
 
-- **A record per session and per task**, one for the order of the tasks, one for the timer settings when
-  they are not the defaults. The running timer, the active task and what suits one device (theme, sound,
-  alerts) are not in it.
+- **A record per session and per task**, one for the order of the tasks, one for the timer settings.
+  The running timer, the active task and what suits one device (theme, sound, alerts) are not in it.
 - **What the app does by itself is no edit.** An unfinished task rolls over every midnight, on every
   device: it is sent as planned for "today", not for a date, or a task deleted elsewhere would come back.
 - **Pomodoros are counted from the log.** Two devices that both credit a task start from the same number;
   the sessions tell how many there were.
+- **Only what is saved is sent.** While the page holds something it could not save, or its database does
+  not open, or two records share an id, the sync refuses to run: what is missing would pass for deleted.
 - **The sync goes through the store of the page**, under the same revision counter as any tab: it gives
   way to another tab's save, and a phase under way keeps the behaviour it started with.
-- **Nothing of it loads while it is off**, but the kilobyte that knows whether it is on. The encryption
-  is left out of the precache.
+- **None of it runs while it is off**, but the kilobyte that knows whether it is on. The service worker
+  keeps its code with the rest of the app, to work offline, except for the encryption: that is fetched
+  once it is set up.
 
 ## Not built
 

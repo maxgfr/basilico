@@ -9,6 +9,7 @@ import {
 } from '@basilico/core'
 import { mergeRecord } from './merge'
 import {
+  DEFAULT_RHYTHM,
   isReadable,
   labelOf,
   same,
@@ -121,7 +122,7 @@ describe('the saved state as records', () => {
       wakeLock: true,
       sound: { ...defaultSettings.sound, volume: 0.1 },
     })
-    expect(toRecords(state({ settings }), TODAY)).toEqual(new Map())
+    expect(toRecords(state({ settings }), TODAY)).toEqual(new Map([['rhythm', DEFAULT_RHYTHM]]))
   })
 
   it('does not take the plan moved to the next day for a change', () => {
@@ -245,6 +246,31 @@ describe('two devices', () => {
     expect(merged(undefined, goal, mode).settings).toMatchObject(both)
     expect(merged(undefined, set({}), mode).settings.mode).toBe('overtime')
     expect(merged(mode, mode, set({})).settings).toEqual(defaultSettings)
+    // Back to a default on one side, another setting changed on the other.
+    const [classic, busy] = [set({}), set({ mode: 'overtime', dailyGoalMinutes: 60 })]
+    const wanted = { mode: 'classic', dailyGoalMinutes: 60 }
+    expect(merged(mode, classic, busy).settings).toMatchObject(wanted)
+    expect(merged(mode, busy, classic).settings).toMatchObject(wanted)
+  })
+
+  it('never make one session of two that only share an id', () => {
+    const [math, drawing] = [
+      focus('1', 1, { intention: 'Math' }),
+      focus('1', 9, { intention: 'Drawing', note: 'Used ink' }),
+    ]
+    expect(mergeRecord('session/1', undefined, math, drawing)).toBeUndefined()
+  })
+
+  it('follow an import that takes pomodoros back', () => {
+    const credited = {
+      ...edit(base, 'a', { completedPomodoros: 1 }),
+      sessions: [focus('s', 1, { taskId: 'a' })],
+    }
+    const renamed = { ...edit(credited, 'a', { title: 'x' }), sessions: credited.sessions }
+    for (const both of [merged(credited, base, renamed), merged(credited, renamed, base)]) {
+      expect(both.sessions).toEqual([])
+      expect(one(both, 'a')).toMatchObject({ title: 'x', completedPomodoros: 0 })
+    }
   })
 })
 
@@ -263,6 +289,27 @@ describe('taking back an import', () => {
     expect(toRecords(takeBack(before, after, after, TODAY), TODAY)).toEqual(
       toRecords(before, TODAY),
     )
+  })
+
+  it('leaves the fields that were changed since, and takes the others back', () => {
+    const settings = (focus: number, goal: number) => ({
+      ...defaultSettings,
+      durations: { ...defaultSettings.durations, focus },
+      dailyGoalMinutes: goal,
+    })
+    const before = state({
+      tasks: [task('a', 0, { title: 'Original' })],
+      settings: settings(20, 0),
+    })
+    const done = { title: 'Imported', status: 'done' as const, completedAt: 5 }
+    const after = state({ tasks: [task('a', 0, done)], settings: settings(50, 0) })
+    const now = state({
+      tasks: [task('a', 0, { ...done, notes: 'since' })],
+      settings: settings(50, 60),
+    })
+    const undone = takeBack(before, after, now, TODAY)
+    expect(undone.tasks).toEqual([task('a', 0, { title: 'Original', notes: 'since' })])
+    expect(undone.settings).toMatchObject(settings(20, 60))
   })
 
   it('gives this device its own settings back', () => {

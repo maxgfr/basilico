@@ -111,6 +111,16 @@ describe('main screen', () => {
     expect(useApp.getState().timer.taskId).toBe(tasks[0]?.id)
   })
 
+  it('still says what a running focus counts for, once that task is finished', async () => {
+    const user = userEvent.setup()
+    useApp.setState({ tasks: [taskNamed('Report', 0)], activeTaskId: 'Report' })
+    render(<App />)
+    await user.click(screen.getByRole('button', { name: 'Start' }))
+    act(() => useApp.getState().setStatus('Report', 'done', Date.now()))
+    expect(screen.queryByText(/No active task/)).not.toBeInTheDocument()
+    expect(screen.getByText('Working on').nextSibling).toHaveTextContent('Report')
+  })
+
   it('persists state under a project-prefixed key', async () => {
     const user = userEvent.setup()
     render(<App />)
@@ -463,6 +473,24 @@ describe('number fields', () => {
     expect(useApp.getState().settings.durations.focus).toBe(50)
   })
 
+  it('keeps what is being typed when another device changes the same setting', async () => {
+    const user = userEvent.setup()
+    window.location.hash = '#/settings'
+    render(<App />)
+
+    const focus = screen.getByLabelText('Focus')
+    await user.clear(focus)
+    await user.type(focus, '5')
+    const { settings, sessions, tasks, takeSynced } = useApp.getState()
+    const durations = { ...settings.durations, focus: 12 }
+    act(() => takeSynced({ settings: { ...settings, durations }, sessions, tasks }))
+    expect(focus).toHaveValue(5)
+    await user.type(focus, '0')
+    await user.tab()
+    expect(focus).toHaveValue(50)
+    expect(useApp.getState().settings.durations.focus).toBe(50)
+  })
+
   it('clamps out-of-range input on blur rather than mid-typing', async () => {
     const user = userEvent.setup()
     window.location.hash = '#/settings'
@@ -627,6 +655,25 @@ describe('replacing everything', () => {
   })
 })
 
+describe('undoing an import, once connected from another tab', () => {
+  it('leaves what came since', async () => {
+    const user = userEvent.setup()
+    window.location.hash = '#/settings'
+    render(<App />)
+    const other = createBackup(defaultSettings, [], [taskNamed('Other', 0)], 0)
+    await user.upload(
+      screen.getByLabelText('Backup file to import'),
+      new File([JSON.stringify(other)], 'backup.json', { type: 'application/json' }),
+    )
+    await screen.findByText(/Imported/)
+    const isSetUp = vi.spyOn(sync, 'isSetUp').mockReturnValue(true)
+    useApp.getState().restoreTask(taskNamed('From the phone', 1))
+    await user.click(screen.getByRole('button', { name: 'Undo' }))
+    expect(useApp.getState().tasks.map(({ title }) => title)).toEqual(['From the phone'])
+    isSetUp.mockRestore()
+  })
+})
+
 describe('erasing, with what the sync keeps in this browser', () => {
   it('erases nothing when that cannot be erased first, and says so', async () => {
     const forget = vi.spyOn(sync, 'forget').mockRejectedValueOnce(new Error('blocked'))
@@ -660,6 +707,24 @@ describe('a note still being typed', () => {
 
     await user.click(screen.getByRole('button', { name: 'Skip' }))
     expect(useApp.getState().sessions[0]?.note).toBe('Half a thought')
+  })
+
+  it('puts its session back when another device deleted it meanwhile', async () => {
+    const isSetUp = vi.spyOn(sync, 'isSetUp').mockReturnValue(true)
+    const user = userEvent.setup()
+    render(<App />)
+    await user.click(screen.getByRole('button', { name: 'Start' }))
+    await user.click(screen.getByRole('button', { name: 'Done — count it' }))
+    await user.type(screen.getByLabelText('Session note'), 'Half a thought')
+    const { settings, takeSynced } = useApp.getState()
+    act(() => takeSynced({ settings, sessions: [], tasks: [] }))
+    await user.click(screen.getByRole('button', { name: 'Skip' }))
+    const notes = useApp.getState().sessions.map(({ mode, note }) => [mode, note])
+    expect(notes).toEqual([
+      ['focus', 'Half a thought'],
+      ['shortBreak', null],
+    ])
+    isSetUp.mockRestore()
   })
 
   it('is not saved when it is dismissed', async () => {

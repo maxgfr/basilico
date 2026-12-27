@@ -5,7 +5,7 @@ import { sync } from './switch'
 
 /**
  * A copy on a storage of the user's own: localkeep's panel, in the app's colours
- * (`index.css`). Nothing of it is loaded before it is asked for.
+ * (`index.css`). None of it runs before it is asked for.
  */
 export function SyncPanel({
   theme,
@@ -35,10 +35,12 @@ export function SyncPanel({
           files: false,
           ...(theme === 'system' ? {} : { theme }),
         })
-        const leave = keep.subscribe(({ ready, syncing, target }) => {
+        const show = ({ ready, syncing, target }: typeof keep.state) => {
           if (ready) onChange(target !== undefined)
           if (!syncing) setLeftOut(target ? countDamaged() : 0)
-        })
+        }
+        show(keep.state)
+        const leave = keep.subscribe(show)
         stop = () => {
           unmount()
           leave()

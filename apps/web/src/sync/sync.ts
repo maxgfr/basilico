@@ -6,12 +6,13 @@
  * It goes through the store of this page, as every other change does: what the
  * page holds is what is saved, but for the time a write takes.
  */
-import { dayKey } from '@basilico/core'
+import { dayKey, type SessionRecord } from '@basilico/core'
 import { createKeep, KeepError, type Adapter } from 'localkeep'
 import {
   isCurrent,
   landed,
   storageFailed,
+  storageIsFallback,
   storageUnreadable,
   subscribeStorage,
 } from '../platform/storage'
@@ -21,10 +22,13 @@ import {
   ORDER,
   isKnown,
   isReadable,
+  isSession,
   isTask,
+  isWhole,
   labelOf,
   same,
   toRecords,
+  withDefaults,
   withRecords,
   type Records,
 } from './records'
@@ -43,7 +47,7 @@ const isLeftAlone = (key: string): boolean =>
   damaged.has(key) ||
   refused.has(key) ||
   // An order without them would take their place from them.
-  (key === ORDER && [...refused].some(isTask))
+  (key === ORDER && [...refused, ...damaged].some(isTask))
 
 const today = () => dayKey(Date.now())
 
@@ -70,6 +74,14 @@ const ATTEMPTS = 5
 async function settled(): Promise<void> {
   for (let i = 0; i < ATTEMPTS; i++) {
     await hydrated()
+    if (storageIsFallback()) {
+      throw new KeepError('data', 'the database of basilico does not open: reload the page')
+    }
+    // Only this page has its last change. Sent as it is, it would be undone by a reload.
+    if (storageFailed()) {
+      useApp.setState({})
+      if ((await landed()) === 'failed') throw new KeepError('local-full')
+    }
     if (await isCurrent(STORAGE_KEY)) return
     await useApp.persist.rehydrate()
   }
@@ -88,6 +100,9 @@ export const adapter: Adapter = {
 
   async read() {
     await settled()
+    if (!isWhole(useApp.getState())) {
+      throw new KeepError('data', 'a session or a task has no identifier of its own')
+    }
     const records = toRecords(useApp.getState(), today())
     damaged = new Set(
       [...records].filter(([key, value]) => !isReadable(key, value)).map(([k]) => k),
@@ -110,8 +125,8 @@ export const adapter: Adapter = {
     const taken: Records = new Map()
     for (const key of remove) wanted.delete(key)
     for (const [key, value] of put) {
-      if (isReadable(key, value)) taken.set(key, value)
-      else refused.add(key)
+      if (!isReadable(key, value)) refused.add(key)
+      else taken.set(key, isSession(key) ? withDefaults(value as SessionRecord) : value)
     }
     for (const [key, value] of taken) wanted.set(key, value)
 

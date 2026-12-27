@@ -68,6 +68,11 @@ export function refuseSaved(): void {
   setUnreadable(true)
 }
 
+/** Whether IndexedDB would not open: what this page holds may not be all there is. */
+export function storageIsFallback(): boolean {
+  return mode === 'local'
+}
+
 /** Whether the last write was refused: what is on screen will not survive a reload. */
 export function storageFailed(): boolean {
   return failed

@@ -53,7 +53,7 @@ These are the usual complaints about web-based timers. Better said upfront.
 
 ## Your own storage (optional)
 
-Off by default, and nothing of it is loaded until you ask for it. In Settings, you can keep a copy of
+Off by default, and none of its code runs until you ask for it. In Settings, you can keep a copy of
 your sessions, tasks and timer settings on a storage that is yours, and share them between your
 devices: GitHub, GitLab, Codeberg, S3, WebDAV, or a folder of yours, synced by Google Drive or iCloud
 for example. They are encrypted on your device first, by [localkeep](https://github.com/maxgfr/localkeep):

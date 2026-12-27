@@ -110,8 +110,9 @@ export function Toggle({
  * back to the minimum, so the digits you typed next were appended to the old
  * value and slammed straight into the maximum — typing "50" landed on 240.
  *
- * So we keep an uncommitted draft while the text isn't a valid number yet, and
- * only clamp on blur, where a correction is expected rather than surprising.
+ * So we show the text as it is typed until the field is left, and only clamp
+ * then, where a correction is expected rather than surprising. The value may
+ * change under it meanwhile, from another tab or device: the text stays.
  */
 export function NumberField({
   value,
@@ -149,19 +150,19 @@ export function NumberField({
             const text = e.target.value
             const parsed = Number(text)
             // Commit as soon as the text reads as an in-range number, so the
-            // cycle summary keeps updating live; otherwise hold the draft.
+            // cycle summary keeps updating live.
+            setDraft(text)
             if (text.trim() !== '' && Number.isFinite(parsed) && parsed >= min && parsed <= max) {
-              setDraft(null)
               onChange(Math.round(parsed))
-            } else {
-              setDraft(text)
             }
           }}
           onBlur={() => {
             if (draft === null) return
             const parsed = Number(draft)
             // An unparseable draft reverts rather than guessing at an intent.
-            if (draft.trim() !== '' && Number.isFinite(parsed)) onChange(clamp(parsed))
+            if (draft.trim() !== '' && Number.isFinite(parsed) && clamp(parsed) !== value) {
+              onChange(clamp(parsed))
+            }
             setDraft(null)
           }}
           onKeyDown={(e) => {

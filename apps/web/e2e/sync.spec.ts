@@ -235,6 +235,31 @@ test('off, nothing is asked of the network nor loaded, Settings and its panel in
   expect(outside).toEqual([])
 })
 
+test.describe('with the service worker', () => {
+  test.use({ serviceWorkers: 'allow' })
+
+  test('off, the app keeps the code for later and runs none of it', async ({
+    page,
+    context,
+    baseURL,
+  }) => {
+    const outside = requestsOutside(context, baseURL!)
+    // The page's own, not those of the worker.
+    const run: string[] = []
+    page.on('request', (request) => run.push(request.url()))
+    await page.goto('/')
+    await page.evaluate(async () => {
+      await navigator.serviceWorker.ready
+    })
+    await page.reload()
+    await go(page, 'Settings')
+    await expect(page.getByRole('button', { name: 'Set up your storage' })).toBeVisible()
+    expect(run.length).toBeGreaterThan(0)
+    expect(run.filter((url) => /\/(sync|engine|remote|disk|pqbox)-/.test(url))).toEqual([])
+    expect(outside).toEqual([])
+  })
+})
+
 test('the state saved by the version before opens, and not a byte of it changes', async ({
   page,
 }) => {
@@ -424,7 +449,7 @@ test('a file imported while connected replaces the data after a question, and it
     tasks: [{ ...savedState.tasks[0]!, id: 'imported', title: 'From a file' }],
   }
   await openPanel(page)
-  await expect(page.getByText(/on your storage and your other devices too/)).toBeVisible()
+  await expect(page.getByText(/changes on your other devices too/)).toBeVisible()
   await page.locator('input[type="file"]').setInputFiles({
     name: 'backup.json',
     mimeType: 'application/json',
@@ -573,7 +598,11 @@ test('a session that is damaged here never replaces nor deletes the good copy', 
   await phone.goto('/')
   await openPanel(phone)
   await syncNow(phone)
-  await expect(phone.getByText(/^1 damaged session\(s\) or task\(s\)/)).toBeVisible()
+  const warning = phone.getByText(/^1 damaged session\(s\) or task\(s\)/)
+  await expect(warning).toBeVisible()
+  await go(phone, 'Timer')
+  await go(phone, 'Settings')
+  await expect(warning).toBeVisible()
   await sync(page)
   expect((await stateOf(page)).sessions).toEqual(savedState.sessions)
   await phone.context().close()

@@ -1,7 +1,8 @@
 import { create } from 'zustand'
-import { createJSONStorage, persist } from 'zustand/middleware'
+import { createJSONStorage, persist, type PersistStorage } from 'zustand/middleware'
 import {
   appStorage,
+  landed,
   refuseSaved,
   setAside,
   storageUnreadable,
@@ -113,7 +114,8 @@ type AppState = {
   addTask: (raw: string, estimatedPomodoros: number, now: number) => void
   planTask: (id: string, day: string | null) => void
   annotateLast: (patch: SessionAnnotation) => void
-  annotate: (id: string, patch: SessionAnnotation) => void
+  /** `deleted`: the session, to put it back when it is no longer there. */
+  annotate: (id: string, patch: SessionAnnotation, deleted?: SessionRecord) => void
   editTask: (id: string, patch: Partial<Task>) => void
   /** Puts back a task that was deleted on another device while it was being edited here. */
   restoreTask: (task: Task) => void
@@ -152,9 +154,15 @@ const savedState = (state: AppState): SavedState => ({
   runStartedAt: state.runStartedAt,
   resetsInRun: state.resetsInRun,
   resetsToday: state.resetsToday,
+  // Reloaded, or in another tab, the phase still goes on as it started. Saved for
+  // that time only: an earlier version does without.
+  ...(isHeld(state) ? { held: state.held } : {}),
 })
 
-export type SavedState = Pick<
+const isHeld = ({ held, timer }: Pick<AppState, 'held' | 'timer'>): boolean =>
+  !!held && timer.status !== 'idle' && held.startedAt === timer.startedAt
+
+export type SavedState = { held?: AppState['held'] } & Pick<
   AppState,
   | 'settings'
   | 'timer'
@@ -171,6 +179,54 @@ const uid = () =>
   typeof crypto !== 'undefined' && 'randomUUID' in crypto
     ? crypto.randomUUID()
     : `${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 10)}`
+
+/** What was last saved or read here: what this page has changed since is told from it. */
+let agreed: SavedState | null = null
+
+const json = createJSONStorage<SavedState>(() => appStorage)!
+const storage: PersistStorage<SavedState> = {
+  ...json,
+  setItem(name, value) {
+    const written = json.setItem(name, value)
+    void landed().then((outcome) => {
+      if (outcome === 'saved') agreed = value.state
+    })
+    return written
+  },
+}
+
+/**
+ * `theirs`, which another tab has saved, with what was changed on this page
+ * (`mine`) since `base`: it had not heard of that tab yet, and could not save.
+ */
+function redo(base: SavedState, mine: SavedState, theirs: SavedState): SavedState {
+  if (same(base, mine)) return theirs
+  // One timer runs in every tab: a phase that ended here has ended there too.
+  const isTheirs = !same(base.timer, theirs.timer)
+  const [had, counts] = [
+    new Set(base.sessions.map(({ id }) => id)),
+    new Map(base.tasks.map(({ id, completedPomodoros }) => [id, completedPomodoros])),
+  ]
+  const made = isTheirs
+    ? {
+        ...mine,
+        sessions: mine.sessions.filter(({ id }) => had.has(id)),
+        tasks: mine.tasks.map((task) => ({
+          ...task,
+          completedPomodoros: counts.get(task.id) ?? task.completedPomodoros,
+        })),
+      }
+    : mine
+  const kept = takeBack(made, base, theirs, dayKey(Date.now()))
+  const { activeTaskId } = base.activeTaskId === theirs.activeTaskId ? mine : theirs
+  const own = isTheirs ? theirs : mine
+  return {
+    ...own,
+    ...kept,
+    timer: applySettings(own.timer, kept.settings),
+    activeTaskId: kept.tasks.some(({ id }) => id === activeTaskId) ? activeTaskId : null,
+  }
+}
 
 /** Whether the saved state has been read: until then, this page only has the defaults. */
 let loaded = false
@@ -386,9 +442,14 @@ export const useApp = create<AppState>()(
           })
         },
 
-        annotate: (id, patch) => {
+        annotate: (id, patch, deleted) => {
           if (get().lastEnded?.record.id === id) return get().annotateLast(patch)
-          set({ sessions: annotateSession(get().sessions, id, patch) })
+          let { sessions } = get()
+          if (deleted && !sessions.some((s) => s.id === id)) {
+            const next = sessions.findIndex((s) => s.endedAt > deleted.endedAt)
+            sessions = sessions.toSpliced(next === -1 ? sessions.length : next, 0, deleted)
+          }
+          set({ sessions: annotateSession(sessions, id, patch) })
         },
 
         editTask: (id, patch) => set({ tasks: updateTaskCore(get().tasks, id, patch) }),
@@ -492,13 +553,15 @@ export const useApp = create<AppState>()(
             activeTaskId: active && (active.status === 'active' || !wasActive) ? active.id : null,
             lastEnded: lastEnded && record ? { ...lastEnded, record } : lastEnded,
           })
+          // Not this page's own: when another tab saves first, it is asked for again.
+          agreed = savedState(get())
         },
       }
     },
     {
       name: STORAGE_KEY,
       version: SNAPSHOT_VERSION,
-      storage: createJSONStorage(() => appStorage),
+      storage,
       partialize: savedState,
       merge: (persisted, current) =>
         refusing(() => {
@@ -507,9 +570,9 @@ export const useApp = create<AppState>()(
           // done on it meanwhile is added to that state, not lost to it.
           const saved = loaded ? stored : replay(stored, savedState(current))
           const settings = parseSettings(saved.settings)
-          return {
-            ...current,
-            ...saved,
+          const theirs: SavedState = {
+            activeTaskId: saved.activeTaskId ?? null,
+            lastEnded: saved.lastEnded ?? null,
             settings,
             timer: saved.timer ?? createTimerState(settings),
             sessions: saved.sessions ?? [],
@@ -525,8 +588,12 @@ export const useApp = create<AppState>()(
               typeof saved.resetsToday.count === 'number'
                 ? saved.resetsToday
                 : { day: '', count: 0 },
-            pending: [],
+            ...(saved.held ? { held: saved.held } : {}),
           }
+          const base = loaded ? agreed : null
+          agreed = theirs
+          const state = base ? redo(base, savedState(current), theirs) : theirs
+          return { ...current, ...state, held: state.held ?? null, pending: [] }
         }),
       // Called on failure too (without a state): the interface must still
       // appear, on the defaults, and storage writes stay off until a read works.

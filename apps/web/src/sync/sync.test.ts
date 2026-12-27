@@ -1,6 +1,6 @@
 import 'fake-indexeddb/auto'
 import { IDBFactory } from 'fake-indexeddb'
-import { beforeEach, describe, expect, it, vi } from 'vitest'
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import type { SessionRecord } from '@basilico/core'
 
 const KEY = 'basilico:v1:app'
@@ -49,6 +49,17 @@ beforeEach(() => {
   globalThis.indexedDB = new IDBFactory()
   localStorage.clear()
 })
+afterEach(() => {
+  vi.restoreAllMocks()
+})
+
+/** The browser has no room left, until it is called. */
+function full() {
+  const put = vi.spyOn(IDBObjectStore.prototype, 'put').mockImplementation(() => {
+    throw new DOMException('full', 'QuotaExceededError')
+  })
+  return () => put.mockRestore()
+}
 
 describe('what localkeep is given and gives', () => {
   it('is saved when it says so', async () => {
@@ -126,6 +137,70 @@ describe('what localkeep is given and gives', () => {
     put.mockRestore()
   })
 
+  it('gives nothing that is only on the page: it is saved first, or not given at all', async () => {
+    const tab = await openTab()
+    add(tab, 'Report')
+    const now = await tab.adapter.read()
+    const key = keyOf(tab, 'Report')
+    const makeRoom = full()
+    const renamed = { ...(now.get(key) as object), title: 'Renamed' }
+    await expect(
+      Promise.resolve(tab.adapter.apply(given(now, [[key, renamed]]))),
+    ).rejects.toMatchObject({ code: 'local-full' })
+    await expect(Promise.resolve(tab.adapter.read())).rejects.toMatchObject({ code: 'local-full' })
+    makeRoom()
+    expect((await tab.adapter.read()).get(key)).toMatchObject({ title: 'Renamed' })
+    expect((await stored()).tasks.map(({ title }) => title)).toEqual(['Renamed'])
+  })
+
+  it('gives nothing when the database would not open: what is in it would pass for deleted', async () => {
+    const before = await openTab()
+    add(before, 'Months of work')
+    await before.storage.landed()
+    const open = vi.spyOn(IDBFactory.prototype, 'open').mockImplementation(() => {
+      throw new DOMException('try again later', 'UnknownError')
+    })
+    const tab = await openTab()
+    open.mockRestore()
+    add(tab, 'Made meanwhile')
+    await expect(Promise.resolve(tab.adapter.read())).rejects.toMatchObject({ code: 'data' })
+  })
+
+  it('gives nothing when a session has no id, or two share one', async () => {
+    const session = { mode: 'focus', startedAt: 1, endedAt: 2, plannedMs: 1, actualMs: 1 }
+    const good = { ...session, id: 's', outcome: 'completed' }
+    for (const sessions of [
+      [good, session],
+      [good, good],
+    ]) {
+      globalThis.indexedDB = new IDBFactory()
+      localStorage.setItem(KEY, JSON.stringify({ state: { sessions }, version: 1 }))
+      const tab = await openTab()
+      await expect(Promise.resolve(tab.adapter.read())).rejects.toMatchObject({ code: 'data' })
+    }
+  })
+
+  it('gives and takes a session whole, whatever an old one lacks', async () => {
+    const old = { mode: 'focus', startedAt: 1, endedAt: 2, plannedMs: 1, actualMs: 1 }
+    const sessions = [{ ...old, id: 's', outcome: 'completed' }]
+    localStorage.setItem(KEY, JSON.stringify({ state: { sessions }, version: 1 }))
+    const tab = await openTab()
+    const now = await tab.adapter.read()
+    const interruptions = { internal: 0, external: 0 }
+    expect(now.get('session/s')).toMatchObject({ interruptions, note: null })
+    const other = { ...sessions[0], id: 'other', endedAt: 3 }
+    await tab.adapter.apply(given(now, [['session/other', other]]))
+    expect(tab.app().sessions[1]).toMatchObject({ id: 'other', interruptions })
+  })
+
+  it('leaves the order alone while a task is damaged: it has no place in it', async () => {
+    const tab = await openTab()
+    for (const title of ['A', 'B']) add(tab, title)
+    tab.app().editTask(tab.app().tasks[0]!.id, { estimatedPomodoros: null as unknown as number })
+    await tab.adapter.read()
+    expect(tab.adapter.skip?.('order')).toBe(true)
+  })
+
   it('cannot be read while the saved state cannot: nothing would pass for deleted', async () => {
     localStorage.setItem(KEY, '{"damaged')
     const tab = await openTab()
@@ -156,6 +231,52 @@ describe('what localkeep is given and gives', () => {
   })
 })
 
+describe('two tabs', () => {
+  it('keep what both did when one had not heard of the other', async () => {
+    const tab = await openTab()
+    add(tab, 'Report')
+    tab.app().updateSettings({ dailyGoalMinutes: 30 })
+    await tab.storage.landed()
+    const other = await openTab()
+    vi.spyOn(BroadcastChannel.prototype, 'postMessage').mockImplementation(() => {})
+    const id = tab.app().tasks[0]!.id
+    tab.app().editTask(id, { title: 'Renamed' })
+    tab.app().updateSettings({ mode: 'overtime' })
+    await tab.storage.landed()
+
+    add(other, 'Added here')
+    other.app().editTask(id, { notes: 'With notes' })
+    other.app().updateSettings({ dailyGoalMinutes: 60 })
+    other.app().startNow(Date.now())
+    const { timer } = other.app()
+    await vi.waitFor(async () => {
+      await other.storage.landed()
+      expect((await stored()).tasks.map(({ title }) => title)).toEqual(['Renamed', 'Added here'])
+    })
+    expect(other.app().tasks[0]).toMatchObject({ title: 'Renamed', notes: 'With notes' })
+    expect(other.app().settings).toMatchObject({ mode: 'overtime', dailyGoalMinutes: 60 })
+    expect(other.app().timer).toEqual(timer)
+  })
+
+  it('log once the phase that both saw end', async () => {
+    const tab = await openTab()
+    add(tab, 'Report')
+    const start = Date.now()
+    tab.app().startNow(start)
+    await tab.storage.landed()
+    const other = await openTab()
+    vi.spyOn(BroadcastChannel.prototype, 'postMessage').mockImplementation(() => {})
+    const end = start + 26 * 60_000
+    tab.app().tick(end)
+    other.app().tick(end)
+    await tab.storage.landed()
+    await other.storage.landed()
+    await vi.waitFor(() => expect(other.app().sessions).toEqual(tab.app().sessions))
+    expect(other.app().sessions).toHaveLength(1)
+    expect(other.app().tasks[0]?.completedPomodoros).toBe(1)
+  })
+})
+
 const rhythm = async (tab: Tab, patch: object) => {
   const { DEFAULT_RHYTHM } = await import('./records')
   const now = await tab.adapter.read()
@@ -164,7 +285,7 @@ const rhythm = async (tab: Tab, patch: object) => {
 
 describe('what comes while the timer runs', () => {
   it('does not end the overtime of a focus, nor stretch it', async () => {
-    const tab = await openTab()
+    let tab = await openTab()
     tab.app().updateSettings({ mode: 'overtime' })
     const start = Date.now()
     tab.app().startNow(start)
@@ -177,6 +298,12 @@ describe('what comes while the timer runs', () => {
     tab.app().tick(start + 30 * 60_000)
     expect(tab.app().timer).toEqual(timer)
     expect(tab.app().settings).toMatchObject({ mode: 'classic', durations })
+
+    // Loaded again, it still goes on.
+    await tab.storage.landed()
+    tab = await openTab()
+    tab.app().tick(start + 35 * 60_000)
+    expect(tab.app().timer).toEqual(timer)
 
     tab.app().donePhase(start + 40 * 60_000)
     expect(tab.app().sessions[0]?.overtimeMs).toBe(15 * 60_000)

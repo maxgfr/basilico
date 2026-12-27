@@ -1,6 +1,8 @@
 import { useEffect, useRef, useState } from 'react'
+import type { SessionRecord } from '@basilico/core'
 import { useApp } from '../../store/app'
 import { Button } from '../../ui/Button'
+import { sync } from '../../sync/switch'
 
 /**
  * One line, before the session: what is this focus for?
@@ -55,13 +57,16 @@ export function SessionLog() {
 
   // The panel goes away on its own when the break ends, or when you look at the
   // stats: what was typed by then is saved, not thrown away with it.
-  const draft = useRef('')
+  const draft = useRef<{ text: string; of: SessionRecord } | null>(null)
   useEffect(() => {
     if (!id) return
     return () => {
-      const text = draft.current.trim()
-      draft.current = ''
-      if (text !== '') annotateById(id, { note: text })
+      const typed = draft.current
+      draft.current = null
+      const text = typed?.text.trim()
+      if (!typed || !text) return
+      // A sync may have deleted the session under it: the note puts it back.
+      annotateById(id, { note: text }, sync.isSetUp() ? typed.of : undefined)
     }
   }, [id, annotateById])
 
@@ -75,7 +80,7 @@ export function SessionLog() {
           variant="ghost"
           size="sm"
           onClick={() => {
-            draft.current = ''
+            draft.current = null
             dismiss()
           }}
         >
@@ -124,14 +129,14 @@ export function SessionLog() {
           event.preventDefault()
           annotate({ note: note.trim() === '' ? null : note.trim() })
           setNote('')
-          draft.current = ''
+          draft.current = null
         }}
       >
         <input
           value={note}
           onChange={(e) => {
             setNote(e.target.value)
-            draft.current = e.target.value
+            draft.current = { text: e.target.value, of: record }
           }}
           placeholder={record.note ?? 'Anything worth remembering?'}
           aria-label="Session note"

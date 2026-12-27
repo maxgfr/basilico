@@ -74,7 +74,7 @@ export const rhythmOf = (settings: Settings): Rhythm => ({
   dailyGoalMinutes: settings.dailyGoalMinutes,
 })
 
-/** What every device starts with. Nobody chose it: it is not sent. */
+/** What every device starts with: two that share no version yet both come from it. */
 export const DEFAULT_RHYTHM = rhythmOf(defaultSettings)
 
 const isDay = (value: unknown) => typeof value === 'string' && /^\d{4}-\d{2}-\d{2}$/.test(value)
@@ -105,6 +105,21 @@ export function isReadable(key: string, value: unknown): boolean {
 
 const hasId = (item: unknown): boolean => isPlain(item) && typeof item.id === 'string'
 
+/**
+ * Whether each session and each task has an id that no other has. Without that,
+ * one of them would be missing among the records, and pass for deleted.
+ */
+export const isWhole = ({ sessions, tasks }: Pick<Kept, 'sessions' | 'tasks'>): boolean =>
+  [sessions, tasks].every(
+    (list) => list.every(hasId) && new Set(list.map(({ id }) => id)).size === list.length,
+  )
+
+/** A session with every field, those an earlier version did not save included. */
+export function withDefaults(session: SessionRecord): SessionRecord {
+  const read = sessionSchema.safeParse(session)
+  return read.success ? { ...session, ...read.data } : session
+}
+
 function toSynced({ order: _order, ...task }: Task, today: string): SyncedTask {
   const isForToday =
     task.status === 'active' && typeof task.plannedFor === 'string' && task.plannedFor <= today
@@ -115,7 +130,9 @@ const inOrder = (tasks: readonly Task[]): Task[] => tasks.toSorted((a, b) => a.o
 
 export function toRecords({ settings, sessions, tasks }: Kept, today: string): Records {
   const records: Records = new Map()
-  for (const session of sessions) if (hasId(session)) records.set(SESSION + session.id, session)
+  for (const session of sessions) {
+    if (hasId(session)) records.set(SESSION + session.id, withDefaults(session))
+  }
   const order: Order = []
   for (const task of inOrder(tasks)) {
     if (!hasId(task)) continue
@@ -126,8 +143,7 @@ export function toRecords({ settings, sessions, tasks }: Kept, today: string): R
     if (isReadable(key, synced)) order.push({ id: task.id })
   }
   if (order.length > 0) records.set(ORDER, order)
-  const rhythm = rhythmOf(settings)
-  if (!same(rhythm, DEFAULT_RHYTHM)) records.set(RHYTHM, rhythm)
+  records.set(RHYTHM, rhythmOf(settings))
   return records
 }
 
@@ -221,13 +237,39 @@ export function withRecords(state: Kept, { put, remove }: Changes, today: string
   if (put.has(ORDER)) tasks = inSequence(tasks, put.get(ORDER) as Order)
   if (touches((key) => isTask(key) || isSession(key))) tasks = withCredits(tasks, sessions, put)
   if (put.has(RHYTHM)) settings = { ...settings, ...(put.get(RHYTHM) as Rhythm) }
-  else if (gone.has(RHYTHM)) settings = { ...settings, ...DEFAULT_RHYTHM }
   return { settings, sessions, tasks }
+}
+
+/** Where a task stands is one thing: done says when, and on which day. */
+export type Standing = Pick<SyncedTask, 'status' | 'completedAt' | 'plannedFor'>
+
+export const standing = ({ status, completedAt, plannedFor }: SyncedTask): Standing => ({
+  status,
+  completedAt,
+  plannedFor,
+})
+
+/** `now`, with the fields that are still as in `after` put back as in `before`. */
+function fieldsBack(before: unknown, after: unknown, now: unknown): unknown {
+  if (same(now, after)) return before
+  if (!isPlain(before) || !isPlain(after) || !isPlain(now)) return now
+  const keys = [...new Set([...Object.keys(now), ...Object.keys(before)])]
+  return Object.fromEntries(
+    keys.map((key) => [key, fieldsBack(before[key], after[key], now[key])] as const),
+  )
+}
+
+/** The same for a record that was changed since. */
+function recordBack(key: string, before: unknown, after: unknown, now: unknown): unknown {
+  const back = fieldsBack(before, after, now)
+  if (!isTask(key)) return back
+  const [was, became, is] = [before, after, now].map((task) => standing(task as SyncedTask))
+  return { ...(back as SyncedTask), ...(same(became, is) ? was : is) }
 }
 
 /**
  * Takes back what led from `before` to `after`, and nothing that came since: a
- * record that `now` no longer has as in `after` was changed after that.
+ * record, or a field, that `now` no longer has as in `after` was changed after that.
  */
 export function takeBack(before: Kept, after: Kept, now: Kept, today: string): Kept {
   const [was, became, is] = [before, after, now].map((state) => toRecords(state, today)) as [
@@ -238,9 +280,12 @@ export function takeBack(before: Kept, after: Kept, now: Kept, today: string): K
   const put: Records = new Map()
   const remove: string[] = []
   for (const key of new Set([...was.keys(), ...became.keys()])) {
-    if (!same(is.get(key), became.get(key))) continue
-    if (was.has(key)) put.set(key, was.get(key))
-    else remove.push(key)
+    if (same(is.get(key), became.get(key))) {
+      if (was.has(key)) put.set(key, was.get(key))
+      else remove.push(key)
+    } else if (was.has(key) && became.has(key) && is.has(key)) {
+      put.set(key, recordBack(key, was.get(key), became.get(key), is.get(key)))
+    }
   }
   const kept = withRecords(now, { put, remove }, today)
   const settings: Settings = { ...kept.settings }

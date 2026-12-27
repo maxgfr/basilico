@@ -17,6 +17,7 @@ it('keeps what is done on the page before the saved state has been read', async 
       setItem: (_: string, value: string) => void (written = value),
       removeItem: () => {},
     },
+    landed: () => Promise.resolve('saved'),
     refuseSaved: () => {},
     setAside: () => Promise.resolve(null),
     storageUnreadable: () => false,

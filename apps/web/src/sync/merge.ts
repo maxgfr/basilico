@@ -12,18 +12,11 @@ import {
   isReadable,
   isSession,
   same,
+  standing,
   type Order,
+  type Standing,
   type SyncedTask,
 } from './records'
-
-/** Where a task stands is one thing: done says when, and on which day. */
-type Standing = Pick<SyncedTask, 'status' | 'completedAt' | 'plannedFor'>
-
-const standing = ({ status, completedAt, plannedFor }: SyncedTask): Standing => ({
-  status,
-  completedAt,
-  plannedFor,
-})
 
 const rest = ({
   status: _status,
@@ -62,9 +55,18 @@ function mergeTask(
     : base &&
       (mergeJson(rest(base), rest(mine), rest(theirs)) as ReturnType<typeof rest> | undefined)
   if (!where || !what) return undefined
-  // Every session either side credited it with: see `withCredits`.
-  const completedPomodoros = Math.max(mine.completedPomodoros, theirs.completedPomodoros)
+  const completedPomodoros = mergeCount(
+    base?.completedPomodoros,
+    mine.completedPomodoros,
+    theirs.completedPomodoros,
+  )
   return { ...what, ...where, completedPomodoros }
+}
+
+/** An import may lower it. Changed on both sides, `withCredits` counts the sessions of both. */
+function mergeCount(base: number | undefined, mine: number, theirs: number): number {
+  if (mine === base) return theirs
+  return theirs === base ? mine : Math.max(mine, theirs)
 }
 
 /** Moved on both sides, tasks have no order that is the right one: never a reason to set one aside. */
@@ -86,6 +88,11 @@ export function mergeRecord(key: string, base: unknown, mine: unknown, theirs: u
   if (!isReadable(key, theirs)) return undefined
   if (key === ORDER) return mergeOrder(base as Order | undefined, mine as Order, theirs as Order)
   if (key === RHYTHM) return mergeJson(base ?? DEFAULT_RHYTHM, mine, theirs)
-  if (isSession(key)) return mergeJson(base ?? asRecorded(mine as SessionRecord), mine, theirs)
+  if (isSession(key)) {
+    const [recorded, other] = [mine, theirs].map((one) => asRecorded(one as SessionRecord))
+    // Two sessions that only share an id: neither is a version of the other.
+    if (!base && !same(recorded, other)) return undefined
+    return mergeJson(base ?? recorded, mine, theirs)
+  }
   return mergeTask(base as SyncedTask | undefined, mine as SyncedTask, theirs as SyncedTask)
 }

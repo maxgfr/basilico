@@ -31,6 +31,7 @@ export function DataSection({
   /** What localkeep keeps here of the data goes first: were it left, "erased" would not be true. */
   const eraseAll = async () => {
     setConfirmingReset(false)
+    const wasSetUp = sync.isSetUp()
     try {
       await sync.forget()
     } catch {
@@ -44,7 +45,7 @@ export function DataSection({
     onErased()
     setMessage({
       tone: 'ok',
-      text: synced
+      text: wasSetUp
         ? 'Data erased here. The copy on your storage and your other devices are as they were.'
         : 'Data erased.',
     })
@@ -122,7 +123,7 @@ export function DataSection({
         label="Import"
         hint={
           synced
-            ? 'Replaces everything currently stored, on your storage and your other devices too.'
+            ? 'Replaces everything currently stored here. At the next sync, what it changes or leaves out changes on your other devices too.'
             : 'Replaces everything currently stored.'
         }
       >
@@ -160,7 +161,8 @@ export function DataSection({
           <Button
             onClick={() => {
               // With a storage, some of what is here may come from another device.
-              undoReplace(synced)
+              // Another tab may have set it up.
+              undoReplace(sync.isSetUp())
               setMessage({ tone: 'ok', text: 'Put back.' })
             }}
           >
