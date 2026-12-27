@@ -3,7 +3,8 @@ import userEvent from '@testing-library/user-event'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { App } from './App'
 import { STORAGE_KEY, useApp } from './store/app'
-import { sync } from './sync/switch'
+import { storageIsFallback } from './platform/storage'
+import { startSync, sync } from './sync/switch'
 import {
   createBackup,
   createTimerState,
@@ -674,7 +675,62 @@ describe('undoing an import, once connected from another tab', () => {
   })
 })
 
+describe('undoing an import, once disconnected', () => {
+  it('leaves what came while it was connected', async () => {
+    const user = userEvent.setup()
+    window.location.hash = '#/settings'
+    render(<App />)
+    const stop = startSync()
+    const isSetUp = vi.spyOn(sync, 'isSetUp').mockReturnValue(true)
+    const other = createBackup(defaultSettings, [], [taskNamed('Other', 0)], 0)
+    await user.upload(
+      screen.getByLabelText('Backup file to import'),
+      new File([JSON.stringify(other)], 'backup.json', { type: 'application/json' }),
+    )
+    await screen.findByText(/Imported/)
+    const { settings, sessions, tasks, takeSynced } = useApp.getState()
+    act(() => takeSynced({ settings, sessions, tasks: [...tasks, taskNamed('Phone', 1)] }))
+    isSetUp.mockRestore()
+    await user.click(screen.getByRole('button', { name: 'Undo' }))
+    expect(useApp.getState().tasks.map(({ title }) => title)).toEqual(['Phone'])
+    stop()
+  })
+})
+
+describe('editing a task that another device changes meanwhile', () => {
+  it('says what saving would write over', async () => {
+    const user = userEvent.setup()
+    useApp.setState({ tasks: [taskNamed('Report', 0)] })
+    render(<App />)
+    await user.click(screen.getByRole('button', { name: 'Actions for Report' }))
+    await user.click(screen.getByRole('button', { name: 'Edit' }))
+    await user.type(screen.getByLabelText('Description of Report'), 'Mine')
+    // Another field is no matter: both changes are kept.
+    act(() => useApp.getState().editTask('Report', { estimatedPomodoros: 4 }))
+    expect(screen.queryByRole('alert')).not.toBeInTheDocument()
+    act(() => useApp.getState().editTask('Report', { notes: 'Theirs' }))
+    expect(screen.getByRole('alert')).toHaveTextContent('Theirs')
+    await user.click(screen.getByRole('button', { name: 'Save' }))
+    expect(useApp.getState().tasks[0]).toMatchObject({ notes: 'Mine', estimatedPomodoros: 4 })
+  })
+})
+
 describe('erasing, with what the sync keeps in this browser', () => {
+  it('erases what it can when the browser gives it no database, and says so', async () => {
+    const forget = vi.spyOn(sync, 'forget').mockRejectedValueOnce(new Error('blocked'))
+    const user = userEvent.setup()
+    window.location.hash = '#/settings'
+    useApp.setState({ tasks: [taskNamed('Secret', 0)] })
+    render(<App />)
+    // As everywhere in these tests: there is no IndexedDB here.
+    expect(storageIsFallback()).toBe(true)
+    await user.click(screen.getByRole('button', { name: 'Erase' }))
+    await user.click(screen.getByRole('button', { name: 'Yes, erase it all' }))
+    expect(await screen.findByText(/does not open its database/)).toBeInTheDocument()
+    expect(useApp.getState().tasks).toEqual([])
+    forget.mockRestore()
+  })
+
   it('erases nothing when that cannot be erased first, and says so', async () => {
     const forget = vi.spyOn(sync, 'forget').mockRejectedValueOnce(new Error('blocked'))
     const user = userEvent.setup()
@@ -685,7 +741,9 @@ describe('erasing, with what the sync keeps in this browser', () => {
       await user.click(screen.getByRole('button', { name: 'Erase' }))
       await user.click(screen.getByRole('button', { name: 'Yes, erase it all' }))
     }
+    const isSetUp = vi.spyOn(sync, 'isSetUp').mockReturnValue(true)
     await erase()
+    isSetUp.mockRestore()
     expect(await screen.findByText(/Nothing was erased/)).toBeInTheDocument()
     expect(useApp.getState().tasks).toHaveLength(1)
 
@@ -724,6 +782,21 @@ describe('a note still being typed', () => {
       ['focus', 'Half a thought'],
       ['shortBreak', null],
     ])
+    isSetUp.mockRestore()
+  })
+
+  it('puts back the rating given after it too', async () => {
+    const isSetUp = vi.spyOn(sync, 'isSetUp').mockReturnValue(true)
+    const user = userEvent.setup()
+    render(<App />)
+    await user.click(screen.getByRole('button', { name: 'Start' }))
+    await user.click(screen.getByRole('button', { name: 'Done — count it' }))
+    await user.type(screen.getByLabelText('Session note'), 'Half a thought')
+    await user.click(screen.getByRole('radio', { name: '4 out of 5' }))
+    const { settings, takeSynced } = useApp.getState()
+    act(() => takeSynced({ settings, sessions: [], tasks: [] }))
+    await user.click(screen.getByRole('button', { name: 'Skip' }))
+    expect(useApp.getState().sessions[0]).toMatchObject({ note: 'Half a thought', rating: 4 })
     isSetUp.mockRestore()
   })
 

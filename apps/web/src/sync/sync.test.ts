@@ -1,7 +1,7 @@
 import 'fake-indexeddb/auto'
 import { IDBFactory } from 'fake-indexeddb'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
-import type { SessionRecord } from '@basilico/core'
+import { createBackup, createTask, defaultSettings, type SessionRecord } from '@basilico/core'
 
 const KEY = 'basilico:v1:app'
 
@@ -274,6 +274,92 @@ describe('two tabs', () => {
     await vi.waitFor(() => expect(other.app().sessions).toEqual(tab.app().sessions))
     expect(other.app().sessions).toHaveLength(1)
     expect(other.app().tasks[0]?.completedPomodoros).toBe(1)
+  })
+})
+
+describe('an import that the browser has no room for', () => {
+  const focus = (id: string, endedAt: number): SessionRecord => ({
+    id,
+    mode: 'focus',
+    startedAt: endedAt - 1_500_000,
+    endedAt,
+    plannedMs: 1_500_000,
+    actualMs: 1_500_000,
+    overtimeMs: 0,
+    outcome: 'completed',
+    taskId: 'imported',
+    tag: null,
+    interruptions: { internal: 0, external: 0 },
+    intention: null,
+    note: null,
+    rating: null,
+  })
+
+  it.each(['idle', 'running'])(
+    'is never half of it on top of what another tab saves (%s)',
+    async (status) => {
+      const tab = await openTab()
+      const start = Date.now()
+      add(tab, 'Report')
+      tab.app().startNow(start - 60_000)
+      tab.app().donePhase(start)
+      tab.app().resetPhase(start)
+      if (status === 'running') tab.app().startNow(start)
+      await tab.storage.landed()
+      const [own] = tab.app().sessions
+      const other = await openTab()
+
+      const room = full()
+      const task = createTask([], { title: 'Imported' }, 0, 'imported')
+      const sessions = Array.from({ length: 10 }, (_, index) =>
+        focus(`i${index}`, start + (index - 8) * 1_500_000),
+      )
+      const imported = { ...task, completedPomodoros: 10 }
+      tab.app().replaceAll(createBackup(defaultSettings, sessions, [imported], 0))
+      expect(await tab.storage.landed()).toBe('failed')
+      room()
+
+      other.app().setIntention('Something else')
+      await other.storage.landed()
+      await vi.waitFor(() => expect(tab.app().timer.intention).toBe('Something else'))
+      await tab.storage.landed()
+      const saved = await stored()
+      // The import whole, or what was there: never the one without the other.
+      const isIn = saved.tasks.some(({ title }) => title === 'Imported')
+      expect(saved.sessions).toEqual(isIn ? tab.app().sessions : [own])
+      expect(tab.app().sessions).toHaveLength(10)
+      expect(tab.app().tasks).toMatchObject([{ title: 'Imported', completedPomodoros: 10 }])
+    },
+  )
+})
+
+describe('undoing an import', () => {
+  const backup = (settings = {}) => createBackup({ ...defaultSettings, ...settings }, [], [], 0)
+
+  it('gives the focus it interrupted back, whatever durations came meanwhile', async () => {
+    const tab = await openTab()
+    const start = Date.now() - 10 * 60_000
+    tab.app().startNow(start)
+    const { timer } = tab.app()
+    tab.app().replaceAll(backup())
+    const durations = { focus: 50, shortBreak: 10, longBreak: 30 }
+    expect(await tab.adapter.apply(await rhythm(tab, { durations }))).toBe(true)
+    tab.app().undoReplace(true)
+    expect(tab.app().timer).toEqual(timer)
+  })
+
+  it('does not end the overtime of a focus started since', async () => {
+    const tab = await openTab()
+    tab.app().replaceAll(backup({ mode: 'overtime' }))
+    const start = Date.now() - 35 * 60_000
+    tab.app().startNow(start)
+    tab.app().tick(Date.now())
+    expect(tab.app().timer.status).toBe('overtime')
+    tab.app().undoReplace(true)
+    expect(tab.app().settings.mode).toBe('classic')
+    expect(tab.app().timer.status).toBe('overtime')
+    tab.app().donePhase(start + 36 * 60_000)
+    expect(tab.app().sessions[0]?.overtimeMs).toBe(11 * 60_000)
   })
 })
 

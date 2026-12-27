@@ -261,6 +261,25 @@ describe('two devices', () => {
     expect(mergeRecord('session/1', undefined, math, drawing)).toBeUndefined()
   })
 
+  it('count what one did apart from what an import took back on the other', () => {
+    const one0 = focus('s', 1, { taskId: 'a' })
+    const credited = { ...edit(base, 'a', { completedPomodoros: 1 }), sessions: [one0] }
+    const again = {
+      ...edit(base, 'a', { completedPomodoros: 2 }),
+      sessions: [one0, focus('t', 9, { taskId: 'a' })],
+    }
+    for (const both of [merged(credited, base, again), merged(credited, again, base)]) {
+      expect(both.sessions.map(({ id }) => id)).toEqual(['t'])
+      expect(one(both, 'a')?.completedPomodoros).toBe(1)
+    }
+    // Taken back on both
+    const [three, two, none] = [3, 2, 0].map((count) =>
+      edit(base, 'a', { completedPomodoros: count }),
+    ) as [Kept, Kept, Kept]
+    expect(one(merged(three, two, none), 'a')?.completedPomodoros).toBe(0)
+    expect(one(merged(three, two, two), 'a')?.completedPomodoros).toBe(2)
+  })
+
   it('follow an import that takes pomodoros back', () => {
     const credited = {
       ...edit(base, 'a', { completedPomodoros: 1 }),
@@ -310,6 +329,18 @@ describe('taking back an import', () => {
     const undone = takeBack(before, after, now, TODAY)
     expect(undone.tasks).toEqual([task('a', 0, { title: 'Original', notes: 'since' })])
     expect(undone.settings).toMatchObject(settings(20, 60))
+  })
+
+  it('puts the order of the tasks back, and those that came since keep a place', () => {
+    const list = (...ids: string[]) => state({ tasks: ids.map((id, index) => task(id, index)) })
+    const undo = (...now: string[]) =>
+      orderOf(takeBack(list('b', 'a'), list('a', 'b'), list(...now), TODAY))
+    expect(undo('a', 'b', 'c')).toEqual(['b', 'a', 'c'])
+    expect(undo('c', 'a', 'b')).toEqual(['b', 'c', 'a'])
+    // Moved again since, by the user
+    expect(
+      orderOf(takeBack(list('b', 'a', 'd'), list('a', 'b', 'd'), list('d', 'a', 'b'), TODAY)),
+    ).toEqual(['d', 'a', 'b'])
   })
 
   it('gives this device its own settings back', () => {

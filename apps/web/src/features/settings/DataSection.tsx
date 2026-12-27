@@ -4,7 +4,8 @@ import { useApp } from '../../store/app'
 import { Button } from '../../ui/Button'
 import { Row, Section } from '../../ui/Form'
 import { download } from '../../lib/download'
-import { sync } from '../../sync/switch'
+import { storageIsFallback } from '../../platform/storage'
+import { sync, wasSetUp } from '../../sync/switch'
 
 const stamp = () => dayKey(Date.now())
 
@@ -31,23 +32,30 @@ export function DataSection({
   /** What localkeep keeps here of the data goes first: were it left, "erased" would not be true. */
   const eraseAll = async () => {
     setConfirmingReset(false)
-    const wasSetUp = sync.isSetUp()
+    const wasSynced = sync.isSetUp()
+    let isLeft = false
     try {
       await sync.forget()
     } catch {
-      setMessage({
-        tone: 'error',
-        text: 'Nothing was erased: the browser would not let go of the copies kept for the sync. Close the other tabs of basilico, then try again.',
-      })
-      return
+      // The browser opens no database at all: what is here is elsewhere, and can go.
+      isLeft = !wasSynced && storageIsFallback()
+      if (!isLeft) {
+        setMessage({
+          tone: 'error',
+          text: 'Nothing was erased: the browser would not let go of the copies kept for the sync. Close the other tabs of basilico, then try again.',
+        })
+        return
+      }
     }
     clearEverything()
     onErased()
     setMessage({
       tone: 'ok',
-      text: wasSetUp
-        ? 'Data erased here. The copy on your storage and your other devices are as they were.'
-        : 'Data erased.',
+      text: isLeft
+        ? 'What this page holds is erased. The browser does not open its database: what it may have saved there before is still there.'
+        : wasSynced
+          ? 'Data erased here. The copy on your storage and your other devices are as they were.'
+          : 'Data erased.',
     })
   }
 
@@ -161,8 +169,8 @@ export function DataSection({
           <Button
             onClick={() => {
               // With a storage, some of what is here may come from another device.
-              // Another tab may have set it up.
-              undoReplace(sync.isSetUp())
+              // Another tab may have set it up, and it may have been disconnected since.
+              undoReplace(wasSetUp())
               setMessage({ tone: 'ok', text: 'Put back.' })
             }}
           >

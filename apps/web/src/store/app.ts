@@ -22,6 +22,7 @@ import {
   creditPomodoro,
   defaultSettings,
   finish,
+  isCountedFocus,
   isRunOpen,
   lastSession,
   pause,
@@ -198,25 +199,30 @@ const storage: PersistStorage<SavedState> = {
 /**
  * `theirs`, which another tab has saved, with what was changed on this page
  * (`mine`) since `base`: it had not heard of that tab yet, and could not save.
+ * `imported`: the sessions an import put here, which this page did not time.
  */
-function redo(base: SavedState, mine: SavedState, theirs: SavedState): SavedState {
+function redo(
+  base: SavedState,
+  mine: SavedState,
+  theirs: SavedState,
+  imported: readonly SessionRecord[] = [],
+): SavedState {
   if (same(base, mine)) return theirs
   // One timer runs in every tab: a phase that ended here has ended there too.
   const isTheirs = !same(base.timer, theirs.timer)
-  const [had, counts] = [
-    new Set(base.sessions.map(({ id }) => id)),
-    new Map(base.tasks.map(({ id, completedPomodoros }) => [id, completedPomodoros])),
-  ]
-  const made = isTheirs
-    ? {
-        ...mine,
-        sessions: mine.sessions.filter(({ id }) => had.has(id)),
-        tasks: mine.tasks.map((task) => ({
-          ...task,
-          completedPomodoros: counts.get(task.id) ?? task.completedPomodoros,
-        })),
-      }
-    : mine
+  const known = new Set([...base.sessions, ...imported].map(({ id }) => id))
+  const since = isTheirs ? (base.timer.startedAt ?? Infinity) : Infinity
+  const twice = mine.sessions.filter(({ id, startedAt }) => startedAt >= since && !known.has(id))
+  const creditsOf = (taskId: string) =>
+    twice.filter((session) => session.taskId === taskId && isCountedFocus(session)).length
+  const made = {
+    ...mine,
+    sessions: mine.sessions.filter((session) => !twice.includes(session)),
+    tasks: mine.tasks.map((task) => ({
+      ...task,
+      completedPomodoros: Math.max(0, task.completedPomodoros - creditsOf(task.id)),
+    })),
+  }
   const kept = takeBack(made, base, theirs, dayKey(Date.now()))
   const { activeTaskId } = base.activeTaskId === theirs.activeTaskId ? mine : theirs
   const own = isTheirs ? theirs : mine
@@ -227,6 +233,24 @@ function redo(base: SavedState, mine: SavedState, theirs: SavedState): SavedStat
     activeTaskId: kept.tasks.some(({ id }) => id === activeTaskId) ? activeTaskId : null,
   }
 }
+
+/**
+ * What `held` is to be once the settings say `mode`: the phase under way keeps the
+ * behaviour it started with.
+ */
+function holding(
+  { timer, settings, held }: Pick<SavedState, 'timer' | 'settings' | 'held'>,
+  mode: Settings['mode'],
+): AppState['held'] {
+  const { startedAt } = timer
+  const own = held?.startedAt === startedAt ? (held ?? null) : null
+  if (timer.status === 'idle' || startedAt === null || mode === settings.mode) return own
+  return own ?? { startedAt, mode: settings.mode }
+}
+
+/** The same but for the planned duration, which an idle timer takes from the settings. */
+const isSamePhase = (a: TimerState, b: TimerState): boolean =>
+  same({ ...a, plannedMs: 0 }, { ...b, plannedMs: 0 })
 
 /** Whether the saved state has been read: until then, this page only has the defaults. */
 let loaded = false
@@ -525,16 +549,21 @@ export const useApp = create<AppState>()(
             const now = savedState(get())
             const kept = takeBack(replaced, replacedBy, now, dayKey(Date.now()))
             // A phase started since goes on.
-            const own = same(now.timer, replacedBy.timer) ? replaced : now
-            replace({ ...own, ...kept })
+            const own = isSamePhase(now.timer, replacedBy.timer) ? replaced : now
+            replace({
+              ...own,
+              ...kept,
+              timer: same(kept.settings.durations, own.settings.durations)
+                ? own.timer
+                : applySettings(own.timer, kept.settings),
+              held: holding(own, kept.settings.mode),
+            })
           } else replace(replaced)
           get().tick(Date.now())
         },
 
         takeSynced: ({ settings, sessions, tasks }) => {
           const { timer, lastEnded, activeTaskId, ...state } = get()
-          const isRunning = timer.status !== 'idle' && timer.startedAt !== null
-          const held = state.held?.startedAt === timer.startedAt ? state.held : null
           const record = sessions.find((s) => s.id === lastEnded?.record.id)
           const active = tasks.find((t) => t.id === activeTaskId)
           const wasActive = state.tasks.find((t) => t.id === activeTaskId)?.status === 'active'
@@ -545,10 +574,7 @@ export const useApp = create<AppState>()(
             timer: same(settings.durations, state.settings.durations)
               ? timer
               : applySettings(timer, settings),
-            held:
-              isRunning && settings.mode !== state.settings.mode
-                ? (held ?? { startedAt: timer.startedAt ?? 0, mode: state.settings.mode })
-                : held,
+            held: holding({ ...state, timer }, settings.mode),
             // Finished, archived or deleted elsewhere: as when it is done here.
             activeTaskId: active && (active.status === 'active' || !wasActive) ? active.id : null,
             lastEnded: lastEnded && record ? { ...lastEnded, record } : lastEnded,
@@ -592,7 +618,9 @@ export const useApp = create<AppState>()(
           }
           const base = loaded ? agreed : null
           agreed = theirs
-          const state = base ? redo(base, savedState(current), theirs) : theirs
+          const state = base
+            ? redo(base, savedState(current), theirs, current.replacedBy?.sessions)
+            : theirs
           return { ...current, ...state, held: state.held ?? null, pending: [] }
         }),
       // Called on failure too (without a state): the interface must still

@@ -259,8 +259,24 @@ function fieldsBack(before: unknown, after: unknown, now: unknown): unknown {
   )
 }
 
+/** The order as in `before`, with what came since next to what it precedes. One changed since stays. */
+function orderBack(before: Order, after: Order, now: Order): Order {
+  const has = (order: Order, id: string) => order.some((item) => item.id === id)
+  const left = now.filter(({ id }) => has(after, id))
+  const wasLeft = after.filter(({ id }) => has(now, id))
+  if (!same(left, wasLeft)) return now
+  const back = [...before]
+  for (const [index, item] of [...now.entries()].toReversed()) {
+    if (has(back, item.id)) continue
+    const next = back.findIndex(({ id }) => id === now[index + 1]?.id)
+    back.splice(next === -1 ? back.length : next, 0, item)
+  }
+  return back
+}
+
 /** The same for a record that was changed since. */
 function recordBack(key: string, before: unknown, after: unknown, now: unknown): unknown {
+  if (key === ORDER) return orderBack(before as Order, after as Order, now as Order)
   const back = fieldsBack(before, after, now)
   if (!isTask(key)) return back
   const [was, became, is] = [before, after, now].map((task) => standing(task as SyncedTask))

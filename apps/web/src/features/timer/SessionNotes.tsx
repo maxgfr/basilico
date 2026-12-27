@@ -70,6 +70,11 @@ export function SessionLog() {
     }
   }, [id, annotateById])
 
+  // Put back later, the session has what was said of it since: its rating, for one.
+  useEffect(() => {
+    if (draft.current && record?.id === draft.current.of.id) draft.current.of = record
+  }, [record])
+
   if (!record || record.mode !== 'focus' || record.outcome === 'skipped') return null
 
   return (

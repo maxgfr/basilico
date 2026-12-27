@@ -413,19 +413,26 @@ function TaskEditor({
     return () => document.removeEventListener('keydown', onKeyDown)
   }, [id, onDone])
 
+  // Only what was changed here: the rest may be older than what another tab
+  // has saved since.
+  const patch: Partial<Task> = {}
+  const before = parseTaskInput(opened.title)
+  const after = parseTaskInput(title)
+  if (after.title !== before.title) patch.title = after.title
+  // The field shows the tag, so a tag taken out of it is a tag removed.
+  if (after.tag !== before.tag) patch.tag = after.tag
+  if (notes !== opened.notes) patch.notes = notes.trim() === '' ? null : notes.trim()
+  if (estimate !== opened.estimate) patch.estimatedPomodoros = parseEstimate(estimate)
+
+  /** What saving would write over: changed both here and elsewhere since the form opened. */
+  const [first] = useState(task)
+  const others = (['title', 'tag', 'notes', 'estimatedPomodoros'] as const).filter(
+    (key) => key in patch && task[key] !== first[key] && task[key] !== patch[key],
+  )
+
   const submit = (event: FormEvent) => {
     event.preventDefault()
     if (title.trim() === '') return
-    // Only what was changed here: the rest may be older than what another tab
-    // has saved since.
-    const patch: Partial<Task> = {}
-    const before = parseTaskInput(opened.title)
-    const after = parseTaskInput(title)
-    if (after.title !== before.title) patch.title = after.title
-    // The field shows the tag, so a tag taken out of it is a tag removed.
-    if (after.tag !== before.tag) patch.tag = after.tag
-    if (notes !== opened.notes) patch.notes = notes.trim() === '' ? null : notes.trim()
-    if (estimate !== opened.estimate) patch.estimatedPomodoros = parseEstimate(estimate)
     if (isGone) restoreTask({ ...task, ...patch })
     else editTask(id, patch)
     onDone(id)
@@ -437,6 +444,13 @@ function TaskEditor({
         {isGone && (
           <p role="alert" className="text-danger text-sm">
             This task was deleted elsewhere in the meantime. Saving puts it back.
+          </p>
+        )}
+        {!isGone && others.length > 0 && (
+          <p role="alert" className="text-danger text-sm">
+            Changed elsewhere in the meantime:{' '}
+            {others.map((key) => `“${task[key] ?? 'nothing'}”`).join(', ')}. Saving replaces it with
+            what you typed.
           </p>
         )}
         <input

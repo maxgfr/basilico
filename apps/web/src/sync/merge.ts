@@ -63,10 +63,13 @@ function mergeTask(
   return { ...what, ...where, completedPomodoros }
 }
 
-/** An import may lower it. Changed on both sides, `withCredits` counts the sessions of both. */
+/** Raised on both sides, `withCredits` counts the sessions of both. An import may lower it on one, or on both. */
 function mergeCount(base: number | undefined, mine: number, theirs: number): number {
   if (mine === base) return theirs
-  return theirs === base ? mine : Math.max(mine, theirs)
+  if (theirs === base) return mine
+  const [low, high] = [Math.min(mine, theirs), Math.max(mine, theirs)]
+  if (base === undefined || low > base) return high
+  return high < base ? low : low + high - base
 }
 
 /** Moved on both sides, tasks have no order that is the right one: never a reason to set one aside. */
